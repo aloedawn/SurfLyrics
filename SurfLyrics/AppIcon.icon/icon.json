@@ -1,36 +1,50 @@
 {
+  "features" : [
+    "specular-location"
+  ],
   "fill" : {
-    "automatic-gradient" : "display-p3:0.65535,0.96783,0.74475,1.00000"
+    "automatic-gradient" : "srgb:0.04500,0.57000,0.52000,1.00000"
   },
   "groups" : [
     {
       "layers" : [
         {
-          "image-name" : "paper_3714.png.png",
-          "name" : "paper_3714.png",
-          "position" : {
-            "scale" : 1.4,
-            "translation-in-points" : [
-              -2.099999999999909,
-              23.799999999999955
-            ]
-          }
+          "image-name" : "Ocean.svg",
+          "name" : "Ocean"
         }
       ],
+      "name" : "Ocean",
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.5
+        "opacity" : 0.35
+      },
+      "specular" : "inside",
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.2
+      }
+    },
+    {
+      "layers" : [
+        {
+          "image-name" : "Melody.svg",
+          "name" : "Melody"
+        }
+      ],
+      "name" : "Melody",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.35
       },
       "translucency" : {
         "enabled" : true,
-        "value" : 0.5
+        "value" : 0.08
       }
     }
   ],
   "supported-platforms" : {
-    "circles" : [
-      "watchOS"
-    ],
-    "squares" : "shared"
+    "squares" : [
+      "macOS"
+    ]
   }
 }
