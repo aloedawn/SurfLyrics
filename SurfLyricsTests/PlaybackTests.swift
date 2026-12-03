@@ -371,7 +371,7 @@ final class PlaybackTests: XCTestCase {
 
     func testRefreshRequestsCoalesceIntoOneTrailingRefresh() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
 
         let initialRefreshStarted = await eventually { manager.playbackCallCount == 1 }
@@ -395,7 +395,7 @@ final class PlaybackTests: XCTestCase {
 
     func testShutdownCancelsRefreshAndRejectsLaterRequests() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         let refreshStarted = await eventually { manager.playbackCallCount == 1 }
         XCTAssertTrue(refreshStarted)
 
@@ -411,7 +411,7 @@ final class PlaybackTests: XCTestCase {
 
     func testPlayingRefreshCannotOverwriteNewerPlayerNotification() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
         _ = await eventually { manager.playbackCallCount == 1 }
 
@@ -432,7 +432,7 @@ final class PlaybackTests: XCTestCase {
 
     func testPausedTrackChangeAndSourceReloadInvalidateCacheAndKeepInactiveCadence() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
         _ = await eventually { manager.playbackCallCount == 1 }
         manager.resolveNextPlayback(with: .init(
@@ -474,7 +474,7 @@ final class PlaybackTests: XCTestCase {
 
     func testStaleLyricsCompletionCannotOverwriteNewTrack() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
 
         _ = await eventually { manager.playbackCallCount == 1 }
@@ -507,7 +507,7 @@ final class PlaybackTests: XCTestCase {
 
     func testLyricsCompletionDoesNotPostponeExistingSyncRefresh() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
 
         _ = await eventually { manager.playbackCallCount == 1 }
@@ -540,7 +540,7 @@ final class PlaybackTests: XCTestCase {
     func testScheduledLyricTimerAdvancesDisplayWithoutPlaybackIPC() async {
         let manager = ControlledMusicManager()
         var now: TimeInterval = 100.0
-        let state = AppState(musicManager: manager, monotonicTime: { now })
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager, monotonicTime: { now })
         defer { state.shutdown() }
 
         _ = await eventually { manager.playbackCallCount == 1 }
@@ -575,7 +575,7 @@ final class PlaybackTests: XCTestCase {
     func testIntroSchedulesLyricTimerAndAccountsForFetchElapsedTime() async {
         let manager = ControlledMusicManager()
         var now: TimeInterval = 50.0
-        let state = AppState(musicManager: manager, monotonicTime: { now })
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager, monotonicTime: { now })
         defer { state.shutdown() }
 
         _ = await eventually { manager.playbackCallCount == 1 }
@@ -608,7 +608,7 @@ final class PlaybackTests: XCTestCase {
 
     func testLocalizedMissRetriesChangedMetadataForSameSourceID() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
 
         _ = await eventually { manager.playbackCallCount == 1 }
@@ -654,7 +654,7 @@ final class PlaybackTests: XCTestCase {
 
     func testSuccessfulLyricsStayLoadedAcrossMetadataChangeForSameSourceID() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
 
         _ = await eventually { manager.playbackCallCount == 1 }
@@ -694,7 +694,7 @@ final class PlaybackTests: XCTestCase {
 
     func testEpisodePlaybackDoesNotStartLyricsLookupAndUsesSlowSyncCadence() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
 
         _ = await eventually { manager.playbackCallCount == 1 }
@@ -720,7 +720,7 @@ final class PlaybackTests: XCTestCase {
 
     func testEpisodeTransitionCancelsPreviousTrackLyricsLookup() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
 
         _ = await eventually { manager.playbackCallCount == 1 }
@@ -748,7 +748,7 @@ final class PlaybackTests: XCTestCase {
 
     func testStartingWhilePausedFetchesLyricsWithoutResumingPlayback() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
         _ = await eventually { manager.playbackCallCount == 1 }
         manager.resolveNextPlayback(with: .init(track: makeTrack(source: .spotify, isPlaying: false), issue: nil))
@@ -765,7 +765,7 @@ final class PlaybackTests: XCTestCase {
 
     func testInstrumentalGapUsesIdleIconAndSeekingRestoresLyrics() async {
         let manager = ControlledMusicManager()
-        let state = AppState(musicManager: manager)
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager)
         defer { state.shutdown() }
         _ = await eventually { manager.playbackCallCount == 1 }
         manager.resolveNextPlayback(with: .init(track: makeTrack(source: .spotify, isPlaying: true), issue: nil))
@@ -793,6 +793,7 @@ final class PlaybackTests: XCTestCase {
         let workspaceCenter = NotificationCenter()
         let idleManager = ControlledMusicManager()
         let idleState = AppState(
+            preferences: isolatedPreferences(),
             musicManager: idleManager,
             workspaceNotificationCenter: workspaceCenter
         )
@@ -814,7 +815,7 @@ final class PlaybackTests: XCTestCase {
         idleState.shutdown()
 
         let missingManager = ControlledMusicManager()
-        let missingState = AppState(musicManager: missingManager)
+        let missingState = AppState(preferences: isolatedPreferences(), musicManager: missingManager)
         _ = await eventually { missingManager.playbackCallCount == 1 }
         missingManager.resolveNextPlayback(with: .init(
             track: makeTrack(source: .spotify, isPlaying: true),
@@ -829,7 +830,13 @@ final class PlaybackTests: XCTestCase {
         missingState.shutdown()
 
         let syncedManager = ControlledMusicManager()
-        let syncedState = AppState(musicManager: syncedManager)
+        // A fixed clock keeps the exact 0.5s lyric interval independent of wall-clock time spent
+        // between the playback anchor and the lyric scheduling.
+        let syncedState = AppState(
+            preferences: isolatedPreferences(),
+            musicManager: syncedManager,
+            monotonicTime: { 100.0 }
+        )
         _ = await eventually { syncedManager.playbackCallCount == 1 }
         syncedManager.resolveNextPlayback(with: .init(
             track: makeTrack(source: .spotify, isPlaying: true),
@@ -1057,7 +1064,7 @@ final class PlaybackTests: XCTestCase {
     func testAppStateSeekUpdatesLyricsViaSyncAndPiggybackAndMergesProbeModes() async {
         let manager = ControlledMusicManager()
         var now: TimeInterval = 200.0
-        let state = AppState(musicManager: manager, monotonicTime: { now })
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager, monotonicTime: { now })
         defer { state.shutdown() }
 
         _ = await eventually { manager.playbackCallCount == 1 }
@@ -1129,6 +1136,14 @@ final class PlaybackTests: XCTestCase {
             await Task.yield()
         }
         return false
+    }
+
+    // AppState must not read the host app's real display preferences (e.g. artistOnly).
+    private func isolatedPreferences() -> AppPreferences {
+        let suite = "PlaybackTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return AppPreferences(defaults: defaults)
     }
 
     private func makeTrack(
