@@ -12,12 +12,13 @@ struct SettingsView: View {
             }
             .listStyle(.sidebar)
             .navigationTitle("설정")
-            .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 220)
+            .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 210)
         } detail: {
             detailView(for: selection ?? .display)
+                .navigationTitle((selection ?? .display).title)
         }
         .navigationSplitViewStyle(.balanced)
-        .frame(minWidth: 640, idealWidth: 720, minHeight: 380, idealHeight: 440)
+        .frame(minWidth: 580, idealWidth: 660, minHeight: 360, idealHeight: 420)
     }
 
     @ViewBuilder
@@ -28,9 +29,7 @@ struct SettingsView: View {
         case .behavior:
             BehaviorSettingsPane()
         case .lyrics:
-            ScrollView {
-                LyricsSettingsPane(appState: appState)
-            }
+            LyricsSettingsPane(appState: appState)
         case .about:
             AboutSettingsPane()
         }

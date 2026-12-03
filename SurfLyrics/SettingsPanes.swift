@@ -45,84 +45,18 @@ struct DisplaySettingsPane: View {
     }
 
     var body: some View {
-        SettingsPane(title: "표시") {
-            LabeledRow("표시 모드") {
-                RadioButtonGroup(
-                    options: DisplayMode.allCases.map { ($0.title, $0) },
-                    selection: displayModeSelection
-                )
+        Form {
+            Picker("표시 모드", selection: displayModeSelection) {
+                ForEach(DisplayMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
             }
+            .pickerStyle(.menu)
         }
-    }
-}
-
-struct RadioButtonGroup<Option: Hashable>: NSViewRepresentable {
-    let options: [(title: String, value: Option)]
-    @Binding var selection: Option
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(options: options, selection: $selection)
-    }
-
-    func makeNSView(context: Context) -> NSStackView {
-        let stackView = NSStackView()
-        stackView.orientation = .vertical
-        stackView.alignment = .leading
-        stackView.spacing = 6
-        stackView.setHuggingPriority(.required, for: .vertical)
-
-        context.coordinator.buttons = options.enumerated().map { index, option in
-            let button = NSButton(
-                radioButtonWithTitle: option.title,
-                target: context.coordinator,
-                action: #selector(Coordinator.selectOption(_:))
-            )
-            button.tag = index
-            button.setContentHuggingPriority(.required, for: .horizontal)
-            button.setContentHuggingPriority(.required, for: .vertical)
-            stackView.addArrangedSubview(button)
-            return button
-        }
-        context.coordinator.syncSelection(selection)
-        return stackView
-    }
-
-    func updateNSView(_ nsView: NSStackView, context: Context) {
-        context.coordinator.options = options
-        context.coordinator.selection = $selection
-        context.coordinator.syncSelection(selection)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSStackView, context: Context) -> CGSize? {
-        nsView.fittingSize
-    }
-
-    @MainActor
-    final class Coordinator: NSObject {
-        var options: [(title: String, value: Option)]
-        var selection: Binding<Option>
-        var buttons: [NSButton] = []
-
-        init(options: [(title: String, value: Option)], selection: Binding<Option>) {
-            self.options = options
-            self.selection = selection
-        }
-
-        func syncSelection(_ current: Option) {
-            for (index, button) in buttons.enumerated() where options.indices.contains(index) {
-                button.state = options[index].value == current ? .on : .off
-            }
-        }
-
-        @objc func selectOption(_ sender: NSButton) {
-            let index = sender.tag
-            guard options.indices.contains(index) else { return }
-            let selectedValue = options[index].value
-            syncSelection(selectedValue)
-            if selection.wrappedValue != selectedValue {
-                selection.wrappedValue = selectedValue
-            }
-        }
+        .formStyle(.grouped)
+        // Reduce the grouped style's 20-point top padding to an 8-point toolbar gap.
+        .contentMargins(.top, -12, for: .scrollContent)
+        .clipped()
     }
 }
 
@@ -130,13 +64,16 @@ struct BehaviorSettingsPane: View {
     @State private var launchAtLogin = LaunchAtLoginManager.isEnabled()
 
     var body: some View {
-        SettingsPane(title: "동작") {
+        Form {
             Toggle("로그인 시 자동 실행", isOn: $launchAtLogin)
                 .onChange(of: launchAtLogin) {
                     LaunchAtLoginManager.toggle()
                     launchAtLogin = LaunchAtLoginManager.isEnabled()
                 }
         }
+        .formStyle(.grouped)
+        .contentMargins(.top, -12, for: .scrollContent)
+        .clipped()
     }
 }
 
@@ -148,59 +85,91 @@ struct LyricsSettingsPane: View {
     @AppStorage(AppPreferenceKey.lyricsSourceMusixmatch) private var useMusixmatch = true
     @State private var musixmatchTokenExists = AppPreferences().musixmatchTokenExists
 
+    private var connectionColor: Color {
+        switch connection.state {
+        case .idle: .secondary
+        case .connecting: .orange
+        case .connected: .green
+        case .failed: .red
+        }
+    }
+
+    static func compactSourceSummary(_ source: String) -> String {
+        source.split(whereSeparator: \.isNewline).map { line in
+            var text = String(line)
+            for prefix in ["재생 앱: ", "가사 소스: "] where text.hasPrefix(prefix) {
+                text.removeFirst(prefix.count)
+            }
+            return text
+        }.joined(separator: " · ")
+    }
+
     var body: some View {
-        SettingsPane(title: "가사 소스") {
-            Toggle("Spotify 가사 자동 연결 (개인용)", isOn: $useSpotifyClient)
-            Text("Spotify → LRCLIB → Musixmatch 순서로 켜진 소스에서 동기화 가사를 찾습니다.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if useSpotifyClient {
-                Text(connection.state.message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("연결 준비가 필요할 때 Spotify가 잠시 재시작됩니다. Spotify를 종료하면 로컬 연결도 닫힙니다.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Button("현재 곡 가사 다시 조회") {
-                connection.retry()
-                notifyLyricsSourcesChanged()
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("현재 표시")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if appState.statusText.isEmpty {
-                    Image(systemName: MusicNoteAppearance.symbolName)
-                        .font(.system(size: MusicNoteAppearance.pointSize, weight: .regular))
-                        .accessibilityLabel(appState.sourceText == nil ? "대기 중" : "간주")
-                } else {
-                    Text(appState.statusText)
-                        .textSelection(.enabled)
+        Form {
+            Section {
+                Toggle(isOn: $useSpotifyClient) {
+                    HStack {
+                        Text("Spotify")
+                        Spacer()
+                        if useSpotifyClient {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(connectionColor)
+                                    .frame(width: 6, height: 6)
+                                Text(connection.state.message)
+                                    .foregroundStyle(connectionColor)
+                            }
+                            .font(.caption)
+                        }
+                    }
                 }
-                if let source = appState.sourceText {
-                    Text(source)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Toggle("LRCLIB", isOn: $useLRCLIB)
+                Toggle("Musixmatch", isOn: $useMusixmatch)
+            }
+
+            Section("현재 표시") {
+                HStack(spacing: 8) {
+                    if appState.statusText.isEmpty {
+                        Label(appState.sourceText == nil ? "대기 중" : "간주",
+                              systemImage: MusicNoteAppearance.symbolName)
+                            .fixedSize()
+                    } else {
+                        Text(appState.statusText)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .textSelection(.enabled)
+                    }
+                    if let source = appState.sourceText {
+                        Text(Self.compactSourceSummary(source))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    Spacer(minLength: 0)
+                    Button("다시 조회") {
+                        connection.retry()
+                        notifyLyricsSourcesChanged()
+                    }
+                    .controlSize(.small)
+                    .fixedSize()
                 }
             }
-            Divider()
-            Toggle("LRCLIB (공개 API)", isOn: $useLRCLIB)
-            Toggle("Musixmatch (비공개 API)", isOn: $useMusixmatch)
 
             if musixmatchTokenExists {
-                Divider()
-
-                LabeledRow("토큰") {
-                    Button("캐시 초기화") {
-                        AppPreferences().clearMusixmatchToken()
-                        musixmatchTokenExists = false
+                Section {
+                    LabeledContent("Musixmatch 토큰") {
+                        Button("초기화", role: .destructive) {
+                            AppPreferences().clearMusixmatchToken()
+                            musixmatchTokenExists = false
+                        }
                     }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.red)
                 }
             }
         }
+        .formStyle(.grouped)
+        .contentMargins(.top, -12, for: .scrollContent)
+        .clipped()
         .onChange(of: useSpotifyClient) {
             notifyLyricsSourcesChanged()
         }
@@ -227,56 +196,16 @@ struct AboutSettingsPane: View {
     }
 
     var body: some View {
-        SettingsPane(title: "정보") {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("SurfLyrics")
-                    .font(.title3)
-                    .fontWeight(.semibold)
-                Text("개인용 Spotify 가사 표시 앱")
-                    .foregroundStyle(.secondary)
-                Text("버전 \(version) (\(build))")
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-struct SettingsPane<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text(title)
-                .font(.title2)
-                .fontWeight(.semibold)
-
-            VStack(alignment: .leading, spacing: 16) {
-                content()
-            }
-
-            Spacer(minLength: 0)
-        }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-struct LabeledRow<Content: View>: View {
-    let label: String
-    @ViewBuilder let content: () -> Content
-
-    init(_ label: String, @ViewBuilder content: @escaping () -> Content) {
-        self.label = label
-        self.content = content
-    }
-
-    var body: some View {
-        HStack(alignment: .top) {
-            Text(label)
-                .frame(width: 80, alignment: .trailing)
+        VStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 64, height: 64)
+            Text("SurfLyrics")
+                .font(.title2.weight(.semibold))
+            Text("버전 \(version) (\(build))")
+                .font(.callout)
                 .foregroundStyle(.secondary)
-            content()
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

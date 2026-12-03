@@ -1,5 +1,3 @@
-import AppKit
-import SwiftUI
 import XCTest
 @testable import SurfLyrics
 
@@ -106,55 +104,51 @@ final class ModelTests: XCTestCase {
         }
     }
 
-    @MainActor
-    func testRadioButtonGroupSwitchesRepeatedlyAfterTrackOnlySelection() {
-        var selection: DisplayMode = .trackAndArtist
-        var observedSelections: [DisplayMode] = []
-        let binding = Binding<DisplayMode>(
-            get: { selection },
-            set: { newValue in
-                selection = newValue
-                observedSelections.append(newValue)
-            }
-        )
+    func testDisplayModeSwitchesRepeatedlyAfterTrackOnlySelection() {
+        let defaults = makeDefaults()
+        let preferences = AppPreferences(defaults: defaults)
+        let formatter = StatusTextFormatter(preferences: preferences)
+        let track = MusicTrack(source: .spotify, name: "Song", artist: "Artist", album: "Album",
+            durationMs: 180_000, progressMs: 0, isPlaying: true)
 
-        let group = RadioButtonGroup(
-            options: DisplayMode.allCases.map { ($0.title, $0) },
-            selection: binding
-        )
-        let host = NSHostingView(rootView: group)
-        host.frame = NSRect(x: 0, y: 0, width: 240, height: 100)
-        host.layoutSubtreeIfNeeded()
-
-        let buttons = findRadioButtons(in: host)
-        XCTAssertEqual(buttons.map(\.title), ["트랙 & 아티스트", "트랙만", "아티스트만"])
-        XCTAssertEqual(buttons.map(\.state), [.on, .off, .off])
-
-        buttons[1].performClick(nil)
-        XCTAssertEqual(selection, .trackOnly)
-        XCTAssertEqual(buttons.map(\.state), [.off, .on, .off])
-
-        buttons[2].performClick(nil)
-        XCTAssertEqual(selection, .artistOnly)
-        XCTAssertEqual(buttons.map(\.state), [.off, .off, .on])
-
-        buttons[0].performClick(nil)
-        XCTAssertEqual(selection, .trackAndArtist)
-        XCTAssertEqual(buttons.map(\.state), [.on, .off, .off])
-
-        XCTAssertEqual(observedSelections, [.trackOnly, .artistOnly, .trackAndArtist])
+        XCTAssertEqual(DisplayMode.allCases.map(\.title), ["트랙 & 아티스트", "트랙만", "아티스트만"])
+        XCTAssertEqual(preferences.displayMode, .trackAndArtist)
+        let transitions: [(DisplayMode, String)] = [
+            (.trackOnly, "♫ Song"),
+            (.artistOnly, "♫ Artist"),
+            (.trackAndArtist, "♫ Song — Artist"),
+            (.trackOnly, "♫ Song"),
+        ]
+        for (mode, expectedText) in transitions {
+            defaults.set(mode.rawValue, forKey: AppPreferenceKey.displayMode)
+            XCTAssertEqual(preferences.displayMode, mode)
+            XCTAssertEqual(formatter.text(for: track, lyricsLine: nil, isLoadingLyrics: false), expectedText)
+        }
+        defaults.set("unknown", forKey: AppPreferenceKey.displayMode)
+        XCTAssertEqual(preferences.displayMode, .trackAndArtist)
     }
 
     @MainActor
-    private func findRadioButtons(in view: NSView) -> [NSButton] {
-        var result: [NSButton] = []
-        if let button = view as? NSButton {
-            result.append(button)
-        }
-        for subview in view.subviews {
-            result.append(contentsOf: findRadioButtons(in: subview))
-        }
-        return result
+    func testCompactSettingsSourceSummaryPreservesOriginalSourceDescription() {
+        let formatter = StatusTextFormatter(preferences: AppPreferences(defaults: makeDefaults()))
+        let track = MusicTrack(source: .spotify, name: "Song", artist: "Artist", album: "Album",
+            durationMs: 180_000, progressMs: 0, isPlaying: true)
+        let source = formatter.sourceDescription(for: track, lyricsSource: "LRCLIB")
+
+        XCTAssertEqual(LyricsSettingsPane.compactSourceSummary(source), "Spotify · LRCLIB")
+        XCTAssertEqual(source, "재생 앱: Spotify\n가사 소스: LRCLIB")
+        XCTAssertEqual(LyricsSettingsPane.compactSourceSummary("재생 앱: Apple Music"), "Apple Music")
+        XCTAssertEqual(LyricsSettingsPane.compactSourceSummary("재생 앱: Spotify\n가사 소스: Spotify 클라이언트"),
+                       "Spotify · Spotify 클라이언트")
+        XCTAssertEqual(LyricsSettingsPane.compactSourceSummary("Custom source"), "Custom source")
+        XCTAssertEqual(LyricsSettingsPane.compactSourceSummary(""), "")
+    }
+
+    func testSpotifyConnectionMessagesStayCompact() {
+        XCTAssertEqual(SpotifyConnectionState.idle.message, "대기")
+        XCTAssertEqual(SpotifyConnectionState.connecting.message, "연결 중…")
+        XCTAssertEqual(SpotifyConnectionState.connected.message, "연결됨")
+        XCTAssertEqual(SpotifyConnectionState.failed.message, "연결 실패")
     }
 
     private func makeDefaults() -> UserDefaults {

@@ -21,17 +21,28 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        // SwiftUI can reset AppKit's minimum while attaching the split view.
+        NSSize(width: max(580, frameSize.width), height: max(360, frameSize.height))
+    }
+
     private func makeWindow(appState: AppState) -> NSWindow {
-        let controller = NSHostingController(rootView: SettingsView(appState: appState))
-        let window = NSWindow(contentViewController: controller)
-        window.title = "설정"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        let contentView = NSHostingView(rootView: SettingsView(appState: appState))
+        contentView.sizingOptions = []
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 660, height: 420),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = contentView
+        window.title = SettingsSection.display.title
         window.titleVisibility = .visible
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
         window.toolbar = NSToolbar(identifier: "SurfLyricsSettingsToolbar")
-        window.setContentSize(NSSize(width: 720, height: 440))
-        window.minSize = NSSize(width: 640, height: 380)
+        window.setContentSize(NSSize(width: 660, height: 420))
+        window.minSize = NSSize(width: 580, height: 360)
         window.isReleasedWhenClosed = false
         window.delegate = self
         return window

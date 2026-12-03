@@ -20,10 +20,10 @@ enum SpotifyConnectionState: Equatable {
 
     var message: String {
         switch self {
-        case .idle: "Spotify 재생 시 자동으로 연결합니다."
-        case .connecting: "Spotify 연결을 준비하고 있습니다…"
-        case .connected: "Spotify 자동 연결됨"
-        case .failed: "Spotify에 연결하지 못했습니다. 다시 시도할 수 있습니다."
+        case .idle: "대기"
+        case .connecting: "연결 중…"
+        case .connected: "연결됨"
+        case .failed: "연결 실패"
         }
     }
 }
