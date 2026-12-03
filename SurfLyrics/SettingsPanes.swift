@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum SettingsSection: String, CaseIterable, Identifiable {
@@ -28,22 +29,100 @@ enum SettingsSection: String, CaseIterable, Identifiable {
 }
 
 struct DisplaySettingsPane: View {
-    @AppStorage(AppPreferenceKey.displayMode) private var displayMode = DisplayMode.trackAndArtist.rawValue
+    @AppStorage(AppPreferenceKey.displayMode) private var displayModeRawValue = DisplayMode.trackAndArtist.rawValue
+
+    private var displayModeSelection: Binding<DisplayMode> {
+        Binding(
+            get: {
+                DisplayMode(rawValue: displayModeRawValue) ?? .trackAndArtist
+            },
+            set: { newValue in
+                guard displayModeRawValue != newValue.rawValue else { return }
+                displayModeRawValue = newValue.rawValue
+                NotificationCenter.default.post(name: .settingsDisplayModeChanged, object: nil)
+            }
+        )
+    }
 
     var body: some View {
         SettingsPane(title: "표시") {
             LabeledRow("표시 모드") {
-                Picker("", selection: $displayMode) {
-                    Text("트랙 & 아티스트").tag(DisplayMode.trackAndArtist.rawValue)
-                    Text("트랙만").tag(DisplayMode.trackOnly.rawValue)
-                    Text("아티스트만").tag(DisplayMode.artistOnly.rawValue)
-                }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
+                RadioButtonGroup(
+                    options: DisplayMode.allCases.map { ($0.title, $0) },
+                    selection: displayModeSelection
+                )
             }
         }
-        .onChange(of: displayMode) {
-            NotificationCenter.default.post(name: .settingsDisplayModeChanged, object: nil)
+    }
+}
+
+struct RadioButtonGroup<Option: Hashable>: NSViewRepresentable {
+    let options: [(title: String, value: Option)]
+    @Binding var selection: Option
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(options: options, selection: $selection)
+    }
+
+    func makeNSView(context: Context) -> NSStackView {
+        let stackView = NSStackView()
+        stackView.orientation = .vertical
+        stackView.alignment = .leading
+        stackView.spacing = 6
+        stackView.setHuggingPriority(.required, for: .horizontal)
+        stackView.setHuggingPriority(.required, for: .vertical)
+
+        context.coordinator.buttons = options.enumerated().map { index, option in
+            let button = NSButton(
+                radioButtonWithTitle: option.title,
+                target: context.coordinator,
+                action: #selector(Coordinator.selectOption(_:))
+            )
+            button.tag = index
+            button.setContentHuggingPriority(.required, for: .horizontal)
+            button.setContentHuggingPriority(.required, for: .vertical)
+            stackView.addArrangedSubview(button)
+            return button
+        }
+        context.coordinator.syncSelection(selection)
+        return stackView
+    }
+
+    func updateNSView(_ nsView: NSStackView, context: Context) {
+        context.coordinator.options = options
+        context.coordinator.selection = $selection
+        context.coordinator.syncSelection(selection)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSStackView, context: Context) -> CGSize? {
+        nsView.fittingSize
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var options: [(title: String, value: Option)]
+        var selection: Binding<Option>
+        var buttons: [NSButton] = []
+
+        init(options: [(title: String, value: Option)], selection: Binding<Option>) {
+            self.options = options
+            self.selection = selection
+        }
+
+        func syncSelection(_ current: Option) {
+            for (index, button) in buttons.enumerated() where options.indices.contains(index) {
+                button.state = options[index].value == current ? .on : .off
+            }
+        }
+
+        @objc func selectOption(_ sender: NSButton) {
+            let index = sender.tag
+            guard options.indices.contains(index) else { return }
+            let selectedValue = options[index].value
+            syncSelection(selectedValue)
+            if selection.wrappedValue != selectedValue {
+                selection.wrappedValue = selectedValue
+            }
         }
     }
 }

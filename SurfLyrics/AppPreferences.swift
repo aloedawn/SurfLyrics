@@ -10,10 +10,20 @@ enum AppPreferenceKey {
     fileprivate static let musixmatchTokenExpiry = "musixmatch.tokenExpiry"
 }
 
-enum DisplayMode: String, Sendable {
+enum DisplayMode: String, CaseIterable, Identifiable, Sendable {
     case trackAndArtist
     case trackOnly
     case artistOnly
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .trackAndArtist: "트랙 & 아티스트"
+        case .trackOnly: "트랙만"
+        case .artistOnly: "아티스트만"
+        }
+    }
 }
 
 struct AppPreferences {

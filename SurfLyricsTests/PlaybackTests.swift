@@ -1128,6 +1128,41 @@ final class PlaybackTests: XCTestCase {
         _ = await eventually { manager.pendingPlaybackCount == 0 }
     }
 
+    func testDisplayModeChangeNotificationUpdatesStatusTextAcrossAllModes() async {
+        let suite = "PlaybackTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let preferences = AppPreferences(defaults: defaults)
+        let manager = ControlledMusicManager()
+        let state = AppState(preferences: preferences, musicManager: manager)
+        defer { state.shutdown() }
+
+        _ = await eventually { manager.playbackCallCount == 1 }
+        manager.resolveNextPlayback(with: .init(
+            track: makeTrack(source: .appleMusic, isPlaying: true, name: "Track", artist: "Artist"),
+            issue: nil
+        ))
+        _ = await eventually { manager.lyricsCallCount == 1 }
+        manager.resolveLyrics(forTrackNamed: "Track", with: (nil, nil))
+        let initialRendered = await eventually { state.statusText == "♫ Track — Artist" }
+        XCTAssertTrue(initialRendered)
+
+        defaults.set(DisplayMode.trackOnly.rawValue, forKey: AppPreferenceKey.displayMode)
+        NotificationCenter.default.post(name: .settingsDisplayModeChanged, object: nil)
+        let trackOnlyRendered = await eventually { state.statusText == "♫ Track" }
+        XCTAssertTrue(trackOnlyRendered)
+
+        defaults.set(DisplayMode.artistOnly.rawValue, forKey: AppPreferenceKey.displayMode)
+        NotificationCenter.default.post(name: .settingsDisplayModeChanged, object: nil)
+        let artistOnlyRendered = await eventually { state.statusText == "♫ Artist" }
+        XCTAssertTrue(artistOnlyRendered)
+
+        defaults.set(DisplayMode.trackAndArtist.rawValue, forKey: AppPreferenceKey.displayMode)
+        NotificationCenter.default.post(name: .settingsDisplayModeChanged, object: nil)
+        let restoredRendered = await eventually { state.statusText == "♫ Track — Artist" }
+        XCTAssertTrue(restoredRendered)
+    }
+
     private func eventually(
         _ condition: @MainActor () -> Bool
     ) async -> Bool {

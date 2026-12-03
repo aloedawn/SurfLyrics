@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 @testable import SurfLyrics
 
@@ -102,6 +104,57 @@ final class ModelTests: XCTestCase {
         for lyric in ["♪ Sing with me", "Music ♫", "[Instrumental love]"] {
             XCTAssertEqual(formatter.text(for: track, lyricsLine: lyric, isLoadingLyrics: false), lyric)
         }
+    }
+
+    @MainActor
+    func testRadioButtonGroupSwitchesRepeatedlyAfterTrackOnlySelection() {
+        var selection: DisplayMode = .trackAndArtist
+        var observedSelections: [DisplayMode] = []
+        let binding = Binding<DisplayMode>(
+            get: { selection },
+            set: { newValue in
+                selection = newValue
+                observedSelections.append(newValue)
+            }
+        )
+
+        let group = RadioButtonGroup(
+            options: DisplayMode.allCases.map { ($0.title, $0) },
+            selection: binding
+        )
+        let host = NSHostingView(rootView: group)
+        host.frame = NSRect(x: 0, y: 0, width: 240, height: 100)
+        host.layoutSubtreeIfNeeded()
+
+        let buttons = findRadioButtons(in: host)
+        XCTAssertEqual(buttons.map(\.title), ["트랙 & 아티스트", "트랙만", "아티스트만"])
+        XCTAssertEqual(buttons.map(\.state), [.on, .off, .off])
+
+        buttons[1].performClick(nil)
+        XCTAssertEqual(selection, .trackOnly)
+        XCTAssertEqual(buttons.map(\.state), [.off, .on, .off])
+
+        buttons[2].performClick(nil)
+        XCTAssertEqual(selection, .artistOnly)
+        XCTAssertEqual(buttons.map(\.state), [.off, .off, .on])
+
+        buttons[0].performClick(nil)
+        XCTAssertEqual(selection, .trackAndArtist)
+        XCTAssertEqual(buttons.map(\.state), [.on, .off, .off])
+
+        XCTAssertEqual(observedSelections, [.trackOnly, .artistOnly, .trackAndArtist])
+    }
+
+    @MainActor
+    private func findRadioButtons(in view: NSView) -> [NSButton] {
+        var result: [NSButton] = []
+        if let button = view as? NSButton {
+            result.append(button)
+        }
+        for subview in view.subviews {
+            result.append(contentsOf: findRadioButtons(in: subview))
+        }
+        return result
     }
 
     private func makeDefaults() -> UserDefaults {
