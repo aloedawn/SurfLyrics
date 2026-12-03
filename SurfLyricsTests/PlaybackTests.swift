@@ -10,6 +10,18 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(AppleEventClient.fourCharCode("setd"), OSType(kAESetData))
         XCTAssertNotNil(AppleEventClient.propertySpecifier(property: AppleEventClient.playerStateProperty))
 
+        // Music.app requires an enumerated key form; a typeType form fails with -1700.
+        let trackNameSpecifier = AppleEventClient.currentTrackSpecifier().flatMap {
+            AppleEventClient.propertySpecifier(container: $0, property: AppleEventClient.trackNameProperty)
+        }
+        for specifier in [AppleEventClient.currentTrackSpecifier(), trackNameSpecifier] {
+            let keyForm = specifier?
+                .coerce(toDescriptorType: DescType(typeAERecord))?
+                .forKeyword(AEKeyword(keyAEKeyForm))
+            XCTAssertEqual(keyForm?.descriptorType, DescType(typeEnumerated))
+            XCTAssertEqual(keyForm?.enumCodeValue, OSType(formPropertyID))
+        }
+
         let successReply = NSAppleEventDescriptor.appleEvent(
             withEventClass: AEEventClass(kCoreEventClass),
             eventID: AEEventID(kAEAnswer),

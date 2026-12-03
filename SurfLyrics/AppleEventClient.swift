@@ -53,7 +53,8 @@ enum AppleEventClient {
         )
         record.setDescriptor(container, forKeyword: AEKeyword(keyAEContainer))
         record.setDescriptor(
-            NSAppleEventDescriptor(typeCode: DescType(formPropertyID)),
+            // Music.app rejects a typeType key form with errAECoercionFail (-1700).
+            NSAppleEventDescriptor(enumCode: DescType(formPropertyID)),
             forKeyword: AEKeyword(keyAEKeyForm)
         )
         record.setDescriptor(
