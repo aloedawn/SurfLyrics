@@ -699,6 +699,20 @@ final class LyricsServiceTests: XCTestCase {
         XCTAssertEqual(MockURLProtocol.state.requestCount, 1)
     }
 
+    func testLRCLIBExactLookupStripsAppleMusicReleaseSuffixOnly() {
+        func album(_ source: MusicPlayer, _ name: String) -> String {
+            LRCLIBClient.exactLookupAlbum(for: MusicTrack(
+                source: source, name: "Track", artist: "Artist", album: name,
+                durationMs: 180_000, progressMs: 0, isPlaying: true
+            ))
+        }
+        XCTAssertEqual(album(.appleMusic, "Very Nice - Single"), "Very Nice")
+        XCTAssertEqual(album(.appleMusic, "Debut - EP"), "Debut")
+        XCTAssertEqual(album(.appleMusic, "Plain Album"), "Plain Album")
+        XCTAssertEqual(album(.appleMusic, " - Single"), "- Single")
+        XCTAssertEqual(album(.spotify, "Very Nice - Single"), "Very Nice - Single")
+    }
+
     func testLRCLIBSearchSelectsCanonicalCandidateAfterExactMiss() async {
         let defaults = makeDefaults()
         defaults.set(true, forKey: AppPreferenceKey.lyricsSourceLRCLIB)
