@@ -69,7 +69,6 @@ struct RadioButtonGroup<Option: Hashable>: NSViewRepresentable {
         stackView.orientation = .vertical
         stackView.alignment = .leading
         stackView.spacing = 6
-        stackView.setHuggingPriority(.required, for: .horizontal)
         stackView.setHuggingPriority(.required, for: .vertical)
 
         context.coordinator.buttons = options.enumerated().map { index, option in
