@@ -44,7 +44,7 @@ final class LRCLIBClient {
     func fetchExact(for track: MusicTrack) async -> LyricsFetchResult {
         let trackName = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let artist = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-        let album = track.album.trimmingCharacters(in: .whitespacesAndNewlines)
+        let album = Self.exactLookupAlbum(for: track)
         guard !trackName.isEmpty, !artist.isEmpty, !album.isEmpty, track.durationMs > 0 else {
             return .notFound
         }
@@ -69,6 +69,18 @@ final class LRCLIBClient {
         case .transientFailure:
             return .transientFailure
         }
+    }
+
+    /// Apple Music names singles and EPs "Title - Single" / "Title - EP"; LRCLIB stores the bare
+    /// release title, so the exact lookup would otherwise always miss for those releases.
+    static func exactLookupAlbum(for track: MusicTrack) -> String {
+        let album = track.album.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard track.source == .appleMusic else { return album }
+        for suffix in [" - Single", " - EP"] where album.hasSuffix(suffix) {
+            let bare = album.dropLast(suffix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            return bare.isEmpty ? album : bare
+        }
+        return album
     }
 
     func search(for track: MusicTrack, includeArtist: Bool) async -> LyricsFetchResult {
