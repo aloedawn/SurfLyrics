@@ -8,6 +8,8 @@ public sealed record MusicTrack(string Player, string Title, string Artist, stri
 
 public sealed record LyricsLine(long TimeMs, string Text);
 
+public sealed record LyricsLookup(int Index, string? CurrentText, long? NextLineTimeMs);
+
 public sealed record TimedLyrics(IReadOnlyList<LyricsLine> Lines, string Source)
 {
     public int IndexAt(long positionMs)
@@ -22,8 +24,23 @@ public sealed record TimedLyrics(IReadOnlyList<LyricsLine> Lines, string Source)
         return found;
     }
 
-    public static bool IsInstrumental(string text) => text.EnumerateRunes().All(r =>
-        Rune.IsWhiteSpace(r) || "♪♫♬♩🎵🎶\uFE0E\uFE0F".EnumerateRunes().Contains(r));
+    public LyricsLookup Lookup(long positionMs)
+    {
+        int index = IndexAt(positionMs);
+        string? currentText = index >= 0 ? Lines[index].Text : null;
+        long? nextLineTimeMs = index + 1 < Lines.Count ? Lines[index + 1].TimeMs : null;
+        return new(index, currentText, nextLineTimeMs);
+    }
+
+    public static bool IsInstrumental(string text)
+    {
+        foreach (var r in text.EnumerateRunes())
+        {
+            if (!Rune.IsWhiteSpace(r) && r.Value is not (0x266A or 0x266B or 0x266C or 0x2669 or 0x1F3B5 or 0x1F3B6 or 0xFE0E or 0xFE0F))
+                return false;
+        }
+        return true;
+    }
 }
 
 public enum FetchStatus { Found, NotFound, TransientFailure }
@@ -46,40 +63,132 @@ public interface ILyricsProvider
 
 public static class LrcParser
 {
-    private static readonly Regex Timestamp = new(@"\[(\d+):(\d{1,2})(?:[.:](\d+))?\]",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
-
     public static IReadOnlyList<LyricsLine> Parse(string lrc)
     {
         if (Encoding.UTF8.GetByteCount(lrc) > 1_000_000) return [];
-        var result = new List<LyricsLine>();
         long offset = 0;
-        foreach (var line in lrc.Split('\n'))
+        var span = lrc.AsSpan();
+        foreach (var line in span.EnumerateLines())
         {
-            if (line.Trim() is var trimmed && trimmed.StartsWith("[offset:", StringComparison.OrdinalIgnoreCase)
-                && trimmed.EndsWith(']') && long.TryParse(trimmed[8..^1], out var value))
+            var trimmed = line.Trim();
+            if (trimmed.StartsWith("[offset:", StringComparison.OrdinalIgnoreCase)
+                && trimmed.EndsWith(']')
+                && long.TryParse(trimmed[8..^1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
                 offset = Math.Clamp(value, -60_000, 60_000);
         }
-        foreach (var raw in lrc.Split('\n'))
+
+        var result = new List<LyricsLine>();
+        var lineTimestamps = new List<(long Minutes, int Seconds, int Millis)>(4);
+        foreach (var raw in span.EnumerateLines())
         {
-            var matches = Timestamp.Matches(raw);
-            if (matches.Count == 0) continue;
-            var last = matches[^1];
-            var text = raw[(last.Index + last.Length)..].Trim();
-            if (Encoding.UTF8.GetByteCount(text) > 16_384) continue;
-            foreach (Match match in matches)
+            lineTimestamps.Clear();
+            int pos = 0;
+            int lastEnd = 0;
+            while (pos < raw.Length)
             {
-                if (!long.TryParse(match.Groups[1].Value, out var minutes) || minutes > 1440
-                    || !int.TryParse(match.Groups[2].Value, out var seconds) || seconds >= 60) continue;
-                var fraction = match.Groups[3].Value;
-                int millis = fraction.Length == 0 ? 0 : int.Parse(fraction[..Math.Min(3, fraction.Length)].PadRight(3, '0'), CultureInfo.InvariantCulture);
+                int openRel = raw[pos..].IndexOf('[');
+                if (openRel < 0) break;
+                int open = pos + openRel;
+                int closeRel = raw[(open + 1)..].IndexOf(']');
+                if (closeRel < 0) break;
+                int close = open + 1 + closeRel;
+                if (TryParseTimestamp(raw[(open + 1)..close], out long minutes, out int seconds, out int millis))
+                {
+                    lineTimestamps.Add((minutes, seconds, millis));
+                    lastEnd = close + 1;
+                    pos = close + 1;
+                }
+                else
+                {
+                    pos = open + 1;
+                }
+            }
+
+            if (lineTimestamps.Count == 0) continue;
+            var textSpan = raw[lastEnd..].Trim();
+            if (Encoding.UTF8.GetByteCount(textSpan) > 16_384) continue;
+            string text = textSpan.ToString();
+            foreach (var (minutes, seconds, millis) in lineTimestamps)
+            {
+                if (minutes > 1440 || seconds >= 60) continue;
                 long time = minutes * 60_000 + seconds * 1000 + millis + offset;
                 if (time is < 0 or > 86_400_000) continue;
                 result.Add(new(time, text));
                 if (result.Count > 10_000) return [];
             }
         }
-        return result.OrderBy(l => l.TimeMs).ToArray();
+
+        result.Sort((a, b) => a.TimeMs.CompareTo(b.TimeMs));
+        return result;
+    }
+
+    private static bool TryParseTimestamp(ReadOnlySpan<char> tag, out long minutes, out int seconds, out int millis)
+    {
+        minutes = 0;
+        seconds = 0;
+        millis = 0;
+        int colon = tag.IndexOf(':');
+        if (colon <= 0) return false;
+        if (!TryParseAsciiNonNegativeLong(tag[..colon], out minutes)) return false;
+
+        var rest = tag[(colon + 1)..];
+        int sep = rest.IndexOfAny('.', ':');
+        if (sep >= 0)
+        {
+            var secSpan = rest[..sep];
+            var fracSpan = rest[(sep + 1)..];
+            if (secSpan.Length is 0 or > 2 || fracSpan.IsEmpty) return false;
+            if (!TryParseAsciiNonNegativeInt(secSpan, out seconds)) return false;
+            if (!TryParseFractionMillis(fracSpan, out millis)) return false;
+            return true;
+        }
+
+        if (rest.Length is 0 or > 2) return false;
+        return TryParseAsciiNonNegativeInt(rest, out seconds);
+    }
+
+    private static bool TryParseAsciiNonNegativeLong(ReadOnlySpan<char> slice, out long value)
+    {
+        value = 0;
+        if (slice.IsEmpty) return false;
+        foreach (char c in slice)
+        {
+            if (c is < '0' or > '9') return false;
+            int digit = c - '0';
+            if (value > (long.MaxValue - digit) / 10) return false;
+            value = value * 10 + digit;
+        }
+        return true;
+    }
+
+    private static bool TryParseAsciiNonNegativeInt(ReadOnlySpan<char> slice, out int value)
+    {
+        value = 0;
+        if (slice.IsEmpty) return false;
+        foreach (char c in slice)
+        {
+            if (c is < '0' or > '9') return false;
+            int digit = c - '0';
+            if (value > (int.MaxValue - digit) / 10) return false;
+            value = value * 10 + digit;
+        }
+        return true;
+    }
+
+    private static bool TryParseFractionMillis(ReadOnlySpan<char> slice, out int millis)
+    {
+        millis = 0;
+        int multiplier = 100;
+        foreach (char c in slice)
+        {
+            if (c is < '0' or > '9') return false;
+            if (multiplier > 0)
+            {
+                millis += (c - '0') * multiplier;
+                multiplier /= 10;
+            }
+        }
+        return true;
     }
 }
 

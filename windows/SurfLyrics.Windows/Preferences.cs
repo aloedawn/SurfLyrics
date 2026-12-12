@@ -11,6 +11,7 @@ public sealed class Preferences
     public bool FadeLyrics { get; set; } = true;
     public double TaskbarFontSize { get; set; } = 13;
     public int OffsetMs { get; set; }
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
     private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SurfLyrics", "settings.json");
 
     public static Preferences Load()
@@ -30,7 +31,7 @@ public sealed class Preferences
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath + ".tmp", JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(FilePath + ".tmp", JsonSerializer.Serialize(this, IndentedJson));
             File.Move(FilePath + ".tmp", FilePath, overwrite: true);
             return true;
         }

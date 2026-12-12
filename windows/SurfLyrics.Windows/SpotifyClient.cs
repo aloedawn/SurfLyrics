@@ -9,10 +9,13 @@ namespace SurfLyrics.Windows;
 public sealed class SpotifyClient : ILyricsProvider, IDisposable
 {
     public const int Port = 43827;
+    private static readonly Regex TrackIdPattern = new("^[A-Za-z0-9]{22}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private readonly HttpClient local = new(new HttpClientHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(2) };
-    private readonly SemaphoreSlim connectGate = new(1,1);
+    private readonly SemaphoreSlim connectGate = new(1, 1);
+    private readonly Lock endpointLock = new();
     private readonly string bridge;
     private readonly string nowPlayingBridge;
+    private Uri? cachedTarget;
     public SpotifyClient()
     {
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("SurfLyrics.Windows.SpotifyClientBridge.js")
@@ -46,10 +49,25 @@ public sealed class SpotifyClient : ILyricsProvider, IDisposable
         return doc.RootElement.EnumerateArray().Select(ValidateTarget).FirstOrDefault(u => u != null);
     }
 
+    public void InvalidateEndpoint()
+    {
+        lock (endpointLock) cachedTarget = null;
+    }
+
     public async Task<bool> IsReadyAsync(CancellationToken ct)
     {
-        try { return await TargetAsync(ct) != null && ListenerIsLocal(); }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or NetworkInformationException) { return false; }
+        try
+        {
+            var target = await TargetAsync(ct);
+            bool ready = target != null && ListenerIsLocal();
+            lock (endpointLock) cachedTarget = ready ? target : null;
+            return ready;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or NetworkInformationException)
+        {
+            InvalidateEndpoint();
+            return false;
+        }
     }
 
     private static bool ListenerIsLocal()
@@ -58,17 +76,49 @@ public sealed class SpotifyClient : ILyricsProvider, IDisposable
         return listeners.Length > 0 && listeners.All(e => IPAddress.IsLoopback(e.Address));
     }
 
-    private async Task<JsonElement> EvaluateAsync(string expression, CancellationToken ct)
+    private async Task<T> RunOnSocketAsync<T>(Func<ClientWebSocket, CancellationToken, Task<T>> action, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var token = timeout.Token;
-        var target = await TargetAsync(token) ?? throw new HttpRequestException("Spotify connection unavailable");
+
+        Uri? cached;
+        lock (endpointLock) cached = cachedTarget;
+        if (cached != null)
+        {
+            try
+            {
+                using var cachedSocket = new ClientWebSocket();
+                cachedSocket.Options.Proxy = null;
+                await cachedSocket.ConnectAsync(cached, token);
+                return await action(cachedSocket, token);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or WebSocketException or JsonException or NetworkInformationException)
+            {
+                InvalidateEndpoint();
+            }
+        }
+
+        var fresh = await TargetAsync(token) ?? throw new HttpRequestException("Spotify connection unavailable");
         if (!ListenerIsLocal()) throw new HttpRequestException("Non-loopback listener");
-        using var socket = new ClientWebSocket();
-        socket.Options.Proxy = null;
-        await socket.ConnectAsync(target, token);
-        var request = JsonSerializer.SerializeToUtf8Bytes(new { id = 1, method = "Runtime.evaluate",
+        lock (endpointLock) cachedTarget = fresh;
+        try
+        {
+            using var socket = new ClientWebSocket();
+            socket.Options.Proxy = null;
+            await socket.ConnectAsync(fresh, token);
+            return await action(socket, token);
+        }
+        catch
+        {
+            InvalidateEndpoint();
+            throw;
+        }
+    }
+
+    private static async Task<JsonElement> EvaluateOnSocketAsync(ClientWebSocket socket, int requestId, string expression, CancellationToken token)
+    {
+        var request = JsonSerializer.SerializeToUtf8Bytes(new { id = requestId, method = "Runtime.evaluate",
             @params = new { expression, awaitPromise = true, returnByValue = true, timeout = 9000 } });
         await socket.SendAsync(request.AsMemory(), WebSocketMessageType.Text, true, token);
         var buffer = new byte[8192];
@@ -84,7 +134,7 @@ public sealed class SpotifyClient : ILyricsProvider, IDisposable
             } while (!part.EndOfMessage);
             using var doc = JsonDocument.Parse(message.ToArray());
             var root = doc.RootElement;
-            if (root.At("id").Number() != 1) continue;
+            if ((int)root.At("id").Number() != requestId) continue;
             if (root.At("error").ValueKind != JsonValueKind.Undefined || root.At("result", "exceptionDetails").ValueKind != JsonValueKind.Undefined) throw new JsonException("CDP evaluation failed");
             return root.At("result", "result", "value").Clone();
         }
@@ -93,20 +143,25 @@ public sealed class SpotifyClient : ILyricsProvider, IDisposable
     public async Task<LyricsResult> FetchAsync(MusicTrack track, CancellationToken cancellationToken)
     {
         if (track.Player != "Spotify") return LyricsResult.Missing;
+        if (track.SpotifyId != null && !TrackIdPattern.IsMatch(track.SpotifyId)) return LyricsResult.Missing;
         try
         {
-            var id = track.SpotifyId;
-            if (id == null)
+            return await RunOnSocketAsync(async (socket, token) =>
             {
-                // Windows SMTC omits the Spotify ID; validate bounded now-playing metadata.
-                var playing = await EvaluateAsync(nowPlayingBridge, cancellationToken);
-                if (!CandidateMatcher.SameTitle(playing.At("title").Text(), track.Title)) return LyricsResult.Missing;
-                if (CandidateMatcher.Score(track, new(playing.At("title").Text(), playing.At("artist").Text(), "", 0)) is not >= .74) return LyricsResult.Missing;
-                id = playing.At("id").Text();
-            }
-            if (!Regex.IsMatch(id, "^[A-Za-z0-9]{22}$")) return LyricsResult.Missing;
-            var payload = await EvaluateAsync(bridge + "(" + JsonSerializer.Serialize(id) + ")", cancellationToken);
-            return Decode(payload, id, track.DurationMs);
+                int nextRequestId = 1;
+                var id = track.SpotifyId;
+                if (id == null)
+                {
+                    // Windows SMTC omits the Spotify ID; validate bounded now-playing metadata.
+                    var playing = await EvaluateOnSocketAsync(socket, nextRequestId++, nowPlayingBridge, token);
+                    if (!CandidateMatcher.SameTitle(playing.At("title").Text(), track.Title)) return LyricsResult.Missing;
+                    if (CandidateMatcher.Score(track, new(playing.At("title").Text(), playing.At("artist").Text(), "", 0)) is not >= .74) return LyricsResult.Missing;
+                    id = playing.At("id").Text();
+                    if (!TrackIdPattern.IsMatch(id)) return LyricsResult.Missing;
+                }
+                var payload = await EvaluateOnSocketAsync(socket, nextRequestId, bridge + "(" + JsonSerializer.Serialize(id) + ")", token);
+                return Decode(payload, id, track.DurationMs);
+            }, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or WebSocketException or JsonException or NetworkInformationException)
@@ -143,6 +198,7 @@ public sealed class SpotifyClient : ILyricsProvider, IDisposable
     private async Task<string> ConnectCoreAsync(CancellationToken ct)
     {
         if (await IsReadyAsync(ct)) return "Spotify 가사 연결이 준비되었습니다.";
+        InvalidateEndpoint();
         var processes = Process.GetProcessesByName("Spotify").Where(p => p.SessionId == Process.GetCurrentProcess().SessionId && p.MainWindowHandle != nint.Zero).ToArray();
         string? path = null;
         foreach (var process in processes)

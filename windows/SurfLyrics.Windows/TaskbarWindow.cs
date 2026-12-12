@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
 
 
 namespace SurfLyrics.Windows;
@@ -18,12 +20,16 @@ public sealed class TaskbarWindow : Window
     private readonly LyricTextTransition transition;
     private readonly SpringTextMotion motion;
     private readonly App host;
+    private readonly DispatcherTimer layoutTimer;
+    private Native.WinEventProc? foregroundHookDelegate;
+    private nint foregroundHook;
     private nint handle;
-    private DateTimeOffset nextLayout;
     private double destination, layoutScale;
     private Native.Rect placement;
     private int anchorRight;
     private bool hasPlacement;
+    private string? measuredText;
+    private double measuredFontSize, measuredScale, measuredWidth, measuredHeight;
     public bool TaskbarLocated { get; private set; }
     public bool ClickThrough { get; private set; }
 
@@ -48,12 +54,28 @@ public sealed class TaskbarWindow : Window
         surface.Children.Add(outgoing);
         surface.Children.Add(text);
         motion = new(position);
-        Closed += (_, _) => motion.Dispose();
+        layoutTimer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) =>
+        {
+            if (host.Settings.TaskbarLyrics && !host.Exiting) PositionBesideTray();
+        }, Dispatcher);
+        layoutTimer.Stop();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        Closed += (_, _) =>
+        {
+            layoutTimer.Stop();
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            if (foregroundHook != nint.Zero)
+            {
+                Native.UnhookWinEvent(foregroundHook);
+                foregroundHook = nint.Zero;
+            }
+            foregroundHookDelegate = null;
+            motion.Dispose();
+        };
         Content = surface;
         transition = new(text, outgoing, () =>
         {
             UpdateFontSize();
-            nextLayout = DateTimeOffset.UtcNow.AddMilliseconds(500);
             if (host.Settings.TaskbarLyrics) PositionBesideTray();
         });
         SourceInitialized += (_, _) =>
@@ -68,22 +90,40 @@ public sealed class TaskbarWindow : Window
                 if (message == 0x0021) { handled = true; return new nint(3); } // MA_NOACTIVATE
                 return nint.Zero;
             });
+            foregroundHookDelegate = OnForegroundChanged;
+            foregroundHook = Native.SetWinEventHook(0x0003, 0x0003, nint.Zero, foregroundHookDelegate, 0, 0, 0x0000);
         };
     }
 
-    public void Render(PlaybackSnapshot? playback, TimedLyrics? lyrics, bool loading)
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
-        if (!host.Settings.TaskbarLyrics) { HideDisplay(); return; }
+        if (!host.Exiting)
+            Dispatcher.BeginInvoke(() => { if (host.Settings.TaskbarLyrics && !host.Exiting) PositionBesideTray(); });
+    }
+
+    private void OnForegroundChanged(nint hWinEventHook, uint eventType, nint hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+    {
+        if (!host.Exiting && host.Settings.TaskbarLyrics)
+            Dispatcher.BeginInvoke(() => { if (host.Settings.TaskbarLyrics && !host.Exiting) PositionBesideTray(); });
+    }
+
+    public void Render(PlaybackSnapshot? playback, TimedLyrics? lyrics, bool loading, bool forceLayout = false)
+    {
+        if (!host.Settings.TaskbarLyrics)
+        {
+            layoutTimer.Stop();
+            HideDisplay();
+            return;
+        }
+        if (!layoutTimer.IsEnabled) layoutTimer.Start();
         int index = lyrics?.IndexAt((playback?.PositionNow ?? 0) + host.Settings.OffsetMs) ?? -1;
         var line = index >= 0 ? lyrics!.Lines[index].Text : null;
         string value = line != null ? TimedLyrics.IsInstrumental(line) ? "♫" : line
             : playback != null ? "♫ " + playback.Track.Title + " — " + playback.Track.Artist : "♫";
         transition.SetText(value, host.Settings.FadeLyrics);
-        UpdateFontSize();
+        bool fontChanged = UpdateFontSize();
         if (!host.Settings.FadeLyrics || !SystemParameters.ClientAreaAnimation) FinishMotion();
-        if (DateTimeOffset.UtcNow < nextLayout) return;
-        nextLayout = DateTimeOffset.UtcNow.AddMilliseconds(500);
-        PositionBesideTray();
+        if (forceLayout || fontChanged || !hasPlacement) PositionBesideTray();
     }
 
     private void PositionBesideTray()
@@ -118,11 +158,19 @@ public sealed class TaskbarWindow : Window
 
         // Measure without a width constraint. The whole new line is drawn at the
         // previous X, even when it temporarily overlaps notification icons.
-        text.Width = double.NaN;
-        text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        double width = Math.Max(16, text.DesiredSize.Width);
-        text.Width = width;
-        Canvas.SetTop(text, (height / scale - text.DesiredSize.Height) / 2);
+        if (measuredText != text.Text || measuredFontSize != text.FontSize || measuredScale != scale)
+        {
+            text.Width = double.NaN;
+            text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            measuredText = text.Text;
+            measuredFontSize = text.FontSize;
+            measuredScale = scale;
+            measuredWidth = Math.Max(16, text.DesiredSize.Width);
+            measuredHeight = text.DesiredSize.Height;
+        }
+        double width = measuredWidth;
+        if (text.Width != width) text.Width = width;
+        Canvas.SetTop(text, (height / scale - measuredHeight) / 2);
         double target = (anchorRight - bounds.Left) / scale - 6 - width;
         if (anchorChanged || !host.Settings.FadeLyrics || !SystemParameters.ClientAreaAnimation)
         {
@@ -136,13 +184,13 @@ public sealed class TaskbarWindow : Window
         }
     }
 
-    private void UpdateFontSize()
+    private bool UpdateFontSize()
     {
         // The incoming line is measured immediately when its text changes.
         double size = text.Text == "♫" ? Math.Max(18, host.Settings.TaskbarFontSize) : host.Settings.TaskbarFontSize;
-        if (text.FontSize == size) return;
+        if (text.FontSize == size) return false;
         text.FontSize = size;
-        nextLayout = default;
+        return true;
     }
 
     private void FinishMotion() => motion.MoveTo(destination, animate: false);
@@ -179,6 +227,9 @@ public sealed class TaskbarWindow : Window
         [DllImport("user32.dll")] internal static extern nint MonitorFromWindow(nint window, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint window, StringBuilder className, int max);
+        internal delegate void WinEventProc(nint hWinEventHook, uint eventType, nint hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+        [DllImport("user32.dll")] internal static extern nint SetWinEventHook(uint eventMin, uint eventMax, nint hmodWinEventProc, WinEventProc lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
+        [DllImport("user32.dll")] internal static extern bool UnhookWinEvent(nint hWinEventHook);
         internal static bool ForegroundIsFullscreen(nint bar)
         {
             var foreground = GetForegroundWindow();

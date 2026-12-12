@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -32,12 +33,22 @@ Check("No premature first lyric", lyrics.IndexAt(999) == -1);
 Check("Exact lyric boundary", lyrics.IndexAt(1000) == 0);
 Check("Seek into instrumental", lyrics.IndexAt(4500) == 1);
 Check("Seek backwards", lyrics.IndexAt(6000) == 2 && lyrics.IndexAt(1500) == 0);
+var beforeFirst = lyrics.Lookup(500);
+var midLine = lyrics.Lookup(1500);
+var atLastLine = lyrics.Lookup(5500);
+Check("Lookup returns next line before start", beforeFirst.Index == -1 && beforeFirst.CurrentText == null && beforeFirst.NextLineTimeMs == 1000);
+Check("Lookup returns current and next line", midLine.Index == 0 && midLine.CurrentText == "first" && midLine.NextLineTimeMs == 3000);
+Check("Lookup returns null next line at end", atLastLine.Index == 2 && atLastLine.CurrentText == "next" && atLastLine.NextLineTimeMs == null);
+var crlfLrc = LrcParser.Parse("[00:01.2]\r\n[00:02.34]two\r\n[00:03.4567]three\r\n\r\n[00:04]four");
+Check("LRC handles CRLF and variable fraction digits", crlfLrc.Count == 4 && crlfLrc[0].TimeMs == 1200 && crlfLrc[1].TimeMs == 2340 && crlfLrc[2].TimeMs == 3456 && crlfLrc[3].TimeMs == 4000);
 
 var good = new LyricsCandidate("Sample Song", "Sample Artist", "Sample Album", 180_000);
 Check("Exact candidate", CandidateMatcher.Score(track, good) == 1);
+Check("Prefix/suffix edit similarity", CandidateMatcher.Score(track, good with { Title = "Sample Songz" }) >= .85);
 Check("Reject wrong artist", CandidateMatcher.Score(track, good with { Artist = "Someone Else" }) == null);
 Check("Reject wrong duration", CandidateMatcher.Score(track, good with { DurationMs = 210_000 }) == null);
 Check("Reject live edition", CandidateMatcher.Score(track, good with { Title = "Sample Song (Live)" }) == null);
+Check("Ignore edition word inside feat bracket", CandidateMatcher.Score(track, good with { Title = "Sample Song (feat. Live)" }) == 1);
 Check("Ignore remaster label", CandidateMatcher.Score(track, good with { Title = "Sample Song - 2024 Remaster" }) >= .74);
 Check("Fold accents and width", CandidateMatcher.SameTitle("Café Ｓｏｎｇ", "Cafe Song"));
 Check("Keep Korean metadata", CandidateMatcher.SameTitle("한글 노래", "한글 노래"));
@@ -82,6 +93,13 @@ await service.FetchAsync(track, default);
 Check("Positive cache avoids duplicate requests", first.Calls == 1 && second.Calls == 1);
 service.Clear(); await service.FetchAsync(track, default);
 Check("Manual reload clears cache", second.Calls == 2);
+var secondTrack = track with { Title = "Another Song" };
+await service.FetchAsync(secondTrack, default);
+service.Invalidate(track);
+await service.FetchAsync(secondTrack, default);
+Check("Invalidate keeps unrelated cached track", second.Calls == 3);
+await service.FetchAsync(track, default);
+Check("Invalidate evicts only target track", second.Calls == 4);
 var temporary = new FixtureProvider(LyricsResult.Transient);
 var failureService = new LyricsService(new[] { temporary });
 await failureService.FetchAsync(track, default); await failureService.FetchAsync(track, default);
@@ -92,7 +110,12 @@ await missingService.FetchAsync(track, default); await missingService.FetchAsync
 Check("Negative cache bounds repeated missing lookups", missing.Calls == 1);
 using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
 try { await service.FetchAsync(track with { Title = "New" }, cancelled.Token); Check("Cancelled request fails", false); }
-catch (OperationCanceledException) { Check("Cancelled request does not probe providers", second.Calls == 2); }
+catch (OperationCanceledException) { Check("Cancelled request does not probe providers", second.Calls == 4); }
+
+Check("Apple Music strips - Single suffix for LRCLIB", LrclibProvider.ExactLookupAlbum(new MusicTrack("Apple Music", "Song", "Artist", "Title - Single", 180_000)) == "Title");
+Check("Apple Music strips - EP suffix for LRCLIB", LrclibProvider.ExactLookupAlbum(new MusicTrack("Apple Music", "Song", "Artist", "Title - EP", 180_000)) == "Title");
+Check("Apple Music keeps bare suffix album", LrclibProvider.ExactLookupAlbum(new MusicTrack("Apple Music", "Song", "Artist", " - Single", 180_000)) == "- Single");
+Check("Spotify keeps - Single album name", LrclibProvider.ExactLookupAlbum(new MusicTrack("Spotify", "Song", "Artist", "Title - Single", 180_000)) == "Title - Single");
 
 using var transport = new FixtureTransport();
 using var http = new HttpClient(transport);
@@ -100,11 +123,14 @@ var lrclib = new LrclibProvider(http);
 var lrclibResult = await lrclib.FetchAsync(track, default);
 Check("LRCLIB ignores unsynced exact result and finds matched search", lrclibResult.Status == FetchStatus.Found && transport.Requests == 2);
 Check("LRCLIB result source", lrclibResult.Lyrics?.Source == "LRCLIB");
-var paused = new PlaybackSnapshot(track, 1000, false, DateTimeOffset.UtcNow.AddSeconds(-10));
-Check("Paused playback does not extrapolate", paused.PositionNow == 1000);
+long anchorTs = Stopwatch.GetTimestamp();
+long plusTenSecondsTs = anchorTs + 10 * Stopwatch.Frequency;
+var paused = new PlaybackSnapshot(track, 1000, false, anchorTs);
+Check("Paused playback does not extrapolate", paused.PositionAt(plusTenSecondsTs) == 1000);
 var playing = paused with { IsPlaying = true };
-Check("Playing playback extrapolates", playing.PositionNow >= 11_000 && playing.PositionNow < 12_000);
-Check("Playback clamps at duration", (playing with { PositionMs = 180_000 }).PositionNow == 180_000);
+long extrapolated = playing.PositionAt(plusTenSecondsTs);
+Check("Playing playback extrapolates monotonically", extrapolated >= 10_990 && extrapolated <= 11_010);
+Check("Playback clamps at duration", (playing with { PositionMs = 180_000 }).PositionAt(plusTenSecondsTs) == 180_000);
 SpringChecks.Run(Check);
 Console.WriteLine($"\n{passed} Windows regression checks passed.");
 

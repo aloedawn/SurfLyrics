@@ -3,12 +3,18 @@ namespace SurfLyrics.Core;
 public sealed class LyricsService(IReadOnlyList<ILyricsProvider> providers)
 {
     private readonly Dictionary<string, (DateTimeOffset Expires, LyricsResult Result)> cache = [];
-    public void Clear() => cache.Clear();
+    private readonly Lock cacheLock = new();
+    public void Clear() { lock (cacheLock) cache.Clear(); }
+    public void Invalidate(MusicTrack track) { lock (cacheLock) cache.Remove(track.Identity); }
 
     public async Task<LyricsResult> FetchAsync(MusicTrack track, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (cache.TryGetValue(track.Identity, out var saved) && saved.Expires > DateTimeOffset.UtcNow) return saved.Result;
+        lock (cacheLock)
+        {
+            if (cache.TryGetValue(track.Identity, out var saved) && saved.Expires > DateTimeOffset.UtcNow)
+                return saved.Result;
+        }
         bool transient = false;
         foreach (var provider in providers)
         {
@@ -33,8 +39,11 @@ public sealed class LyricsService(IReadOnlyList<ILyricsProvider> providers)
 
     private void Store(string key, LyricsResult result, TimeSpan lifetime)
     {
-        if (cache.Count >= 128) cache.Remove(cache.MinBy(x => x.Value.Expires).Key);
-        cache[key] = (DateTimeOffset.UtcNow + lifetime, result);
+        lock (cacheLock)
+        {
+            if (cache.Count >= 128) cache.Remove(cache.MinBy(x => x.Value.Expires).Key);
+            cache[key] = (DateTimeOffset.UtcNow + lifetime, result);
+        }
     }
 }
 
@@ -65,11 +74,14 @@ public sealed class LrclibProvider(HttpClient client) : ILyricsProvider
 
     public async Task<LyricsResult> FetchAsync(MusicTrack track, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(track.Title) || string.IsNullOrWhiteSpace(track.Artist)) return LyricsResult.Missing;
-        var query = new Dictionary<string, string> { ["track_name"] = track.Title, ["artist_name"] = track.Artist };
-        if (track.DurationMs > 0 && track.Album.Length > 0)
+        var trackName = track.Title.Trim();
+        var artist = track.Artist.Trim();
+        if (trackName.Length == 0 || artist.Length == 0) return LyricsResult.Missing;
+        var query = new Dictionary<string, string> { ["track_name"] = trackName, ["artist_name"] = artist };
+        var album = ExactLookupAlbum(track);
+        if (track.DurationMs > 0 && album.Length > 0)
         {
-            var exact = new Dictionary<string, string>(query) { ["album_name"] = track.Album,
+            var exact = new Dictionary<string, string>(query) { ["album_name"] = album,
                 ["duration"] = Math.Round(track.DurationMs / 1000.0).ToString(CultureInfo.InvariantCulture) };
             using var doc = await GetAsync(exact, "get", cancellationToken);
             if (doc != null)
@@ -93,6 +105,23 @@ public sealed class LrclibProvider(HttpClient client) : ILyricsProvider
             }
         }
         return LyricsResult.Missing;
+    }
+
+    /// Apple Music names singles and EPs "Title - Single" / "Title - EP"; LRCLIB stores the bare
+    /// release title, so the exact lookup would otherwise always miss for those releases.
+    public static string ExactLookupAlbum(MusicTrack track)
+    {
+        var album = track.Album.Trim();
+        if (track.Player != "Apple Music") return album;
+        foreach (var suffix in new[] { " - Single", " - EP" })
+        {
+            if (album.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                var bare = album[..^suffix.Length].Trim();
+                return bare.Length > 0 ? bare : album;
+            }
+        }
+        return album;
     }
 
     public static LyricsCandidate Candidate(JsonElement record) => new(record.At("trackName").Text(), record.At("artistName").Text(),

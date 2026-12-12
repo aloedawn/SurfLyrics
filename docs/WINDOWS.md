@@ -2,13 +2,21 @@
 
 Windows 미디어 세션의 Spotify 또는 Apple Music 곡 정보와 재생 위치에 맞춰, 작업 표시줄 오른쪽 알림 아이콘 바로 왼쪽에 동기화 가사를 표시합니다. 가사 표시는 WPF/.NET 10, 설정창은 **WinUI 3 네이티브**이며 macOS 소스와 별도로 `windows/`에 있습니다.
 
-## 실행
+## 설치 및 실행
 
 Windows 11 x64 또는 .NET 10이 지원하는 Windows 10 LTSC/Enterprise x64 환경을 사용하세요. Windows API 대상은 Windows 10 2004 (19041) 이상입니다.
 
-1. 배포 폴더 전체를 원하는 위치에 보관합니다. `SurfLyrics.exe`와 `Settings/` 폴더가 함께 있어야 합니다.
-2. Spotify 또는 Apple Music 데스크톱 앱에서 음악을 재생합니다. Windows 미디어 컨트롤에 곡 정보를 제공하는 앱이어야 합니다.
-3. `SurfLyrics.exe`를 실행합니다. 기본적으로 작업 표시줄에 가사를 표시하고 간주와 대기 상태에는 음표를 표시합니다.
+영구 설치 스크립트를 실행하면 `%LOCALAPPDATA%\Programs\SurfLyrics`에 자체 포함 앱을 설치하고 시작 메뉴 바로가기와 설치된 앱 항목을 등록합니다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1
+```
+
+수동 실행 시에는 배포 폴더 전체를 원하는 위치에 보관합니다. `SurfLyrics.exe`와 `Settings/` 폴더가 함께 있어야 합니다.
+
+1. Spotify 또는 Apple Music 데스크톱 앱에서 음악을 재생합니다. Windows 미디어 컨트롤에 곡 정보를 제공하는 앱이어야 합니다.
+2. `SurfLyrics.exe`를 실행합니다. 기본적으로 작업 표시줄에 가사를 표시하고 간주와 대기 상태에는 음표를 표시합니다.
+3. 실행 중인 음악 앱이 없을 때는 SMTC 이벤트 대기 상태로 전환하여 불필요한 주기적 폴링을 멈추며, 재생 중에는 자체 재생 시계와 저빈도 동기화(`PositionOnly`/`TrackAndState`)로 동작합니다.
 
 .NET과 Windows App SDK 런타임은 배포 폴더에 포함되어 별도 설치가 필요하지 않습니다. 가사에는 **Pretendard JP 1.3.9 Light (굵기 300)**를 앱에 포함하여 사용합니다. 시스템 폰트 설치는 필요하지 않습니다.
 

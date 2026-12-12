@@ -52,7 +52,16 @@ public partial class App
             if (request.StartAtLogin) key.SetValue("SurfLyrics", "\"" + Environment.ProcessPath + "\" --minimized");
             else key.DeleteValue("SurfLyrics",throwOnMissingValue:false);
             if (!next.Save()) return new(false,"설정을 저장하지 못했습니다.");
-            Settings = next; ReloadLyrics(); Render();
+            bool providersChanged = Settings.SpotifyLyrics != next.SpotifyLyrics
+                || Settings.Lrclib != next.Lrclib
+                || Settings.Musixmatch != next.Musixmatch;
+            Settings = next;
+            if (providersChanged) ReloadLyrics(clearAllCache: true);
+            else
+            {
+                Render(forceLayout: true);
+                UpdateTimers();
+            }
             return new(true,"설정을 저장했습니다.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
