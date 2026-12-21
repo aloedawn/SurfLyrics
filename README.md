@@ -55,4 +55,10 @@ Spotify 데스크톱 앱에 로그인된 상태에서 **Spotify 가사 자동 �
 
 ## 라이선스
 
-[GNU GPL v3](LICENSE). 가사의 권리는 각 권리자에게 있으며, 이 저장소에는 실제 가사나 Spotify 인증 정보가 포함되어 있지 않습니다.
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE). 가사의 권리는 각 권리자에게 있으며, 이 저장소에는 실제 가사나 Spotify 인증 정보가 포함되어 있지 않습니다.
+
+
+## Project licensing
+
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE).
+See [LICENSE-SCOPE.md](LICENSE-SCOPE.md) for third-party and upstream exclusions.
