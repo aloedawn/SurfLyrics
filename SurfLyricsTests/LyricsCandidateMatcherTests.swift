@@ -282,6 +282,25 @@ final class LyricsCandidateMatcherTests: XCTestCase {
         XCTAssertNil(matcher.bestMatchIndex(for: track, among: candidates))
     }
 
+    func testBridgePreservesUnicodeAndCustomMatchPolicy() {
+        let track = makeTrack(name: "한글 ＳＯＮＧ")
+        let recording = LyricsCandidate(
+            trackName: "한글 song", artistName: "Artist", albumName: "Album", durationMs: 180_100
+        )
+        let candidates = [
+            LyricsCandidate(trackName: "한글 song (Live)", artistName: "Artist"),
+            recording,
+            LyricsCandidate(trackName: "한글 Song", artistName: "Artist", albumName: "Album Deluxe"),
+        ]
+        XCTAssertNil(matcher.bestMatchIndex(for: track, among: []))
+        XCTAssertNil(matcher.bestMatchIndex(for: track, among: candidates))
+        XCTAssertTrue(matcher.isLikelyMatch(recording, for: track))
+        XCTAssertFalse(LyricsCandidateMatcher(likelyMatchThreshold: 1).isLikelyMatch(recording, for: track))
+        XCTAssertEqual(LyricsCandidateMatcher(ambiguityMargin: 0.01).bestMatchIndex(
+            for: track, among: candidates
+        ), 1)
+    }
+
     private func makeTrack(
         name: String,
         artist: String = "Artist",

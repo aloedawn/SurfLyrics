@@ -439,8 +439,8 @@ final class PlaybackTests: XCTestCase {
             track: makeTrack(source: .spotify, isPlaying: true, name: "First"), issue: nil
         ))
         _ = await eventually { manager.lyricsCallCount == 1 }
-        manager.resolveLyrics(forTrackNamed: "First", with: (
-            Lyrics(lines: [LyricsLine(timeMs: 0, text: "First line")]), "First source"
+        manager.resolveLyrics(forTrackNamed: "First", with: .found(
+            Lyrics(lines: [LyricsLine(timeMs: 0, text: "First line")]), source: "First source"
         ))
         _ = await eventually { state.statusText == "First line" }
 
@@ -452,8 +452,8 @@ final class PlaybackTests: XCTestCase {
         _ = await eventually { manager.lyricsCallCount == 1 }
         XCTAssertEqual(state.statusText, "♫ Second — Artist")
         XCTAssertEqual(state.sourceText, "재생 앱: Spotify")
-        manager.resolveLyrics(forTrackNamed: "Second", with: (
-            Lyrics(lines: [LyricsLine(timeMs: 0, text: "Second line")]), "Second source"
+        manager.resolveLyrics(forTrackNamed: "Second", with: .found(
+            Lyrics(lines: [LyricsLine(timeMs: 0, text: "Second line")]), source: "Second source"
         ))
         _ = await eventually { state.statusText == "Second line" }
 
@@ -462,8 +462,8 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(manager.invalidatedTracks.count, 1)
         XCTAssertEqual(state.statusText, "♫ Second — Artist")
         XCTAssertEqual(state.sourceText, "재생 앱: Spotify")
-        manager.resolveLyrics(forTrackNamed: "Second", with: (
-            Lyrics(lines: [LyricsLine(timeMs: 0, text: "Reloaded line")]), "Reloaded source"
+        manager.resolveLyrics(forTrackNamed: "Second", with: .found(
+            Lyrics(lines: [LyricsLine(timeMs: 0, text: "Reloaded line")]), source: "Reloaded source"
         ))
         _ = await eventually { state.statusText == "Reloaded line" }
         XCTAssertEqual(state.statusText, "Reloaded line")
@@ -499,7 +499,7 @@ final class PlaybackTests: XCTestCase {
 
         manager.resolveLyrics(
             forTrackNamed: "New Track",
-            with: (Lyrics(lines: [LyricsLine(timeMs: 0, text: "Fresh lyric")]), "Test")
+            with: .found(Lyrics(lines: [LyricsLine(timeMs: 0, text: "Fresh lyric")]), source: "Test")
         )
         let freshLyricsDisplayed = await eventually { state.statusText == "Fresh lyric" }
         XCTAssertTrue(freshLyricsDisplayed)
@@ -522,10 +522,10 @@ final class PlaybackTests: XCTestCase {
 
         manager.resolveLyrics(
             forTrackNamed: "Track",
-            with: (Lyrics(lines: [
+            with: .found(Lyrics(lines: [
                 LyricsLine(timeMs: 1_000, text: "Now"),
                 LyricsLine(timeMs: 2_000, text: "Next"),
-            ]), "Test")
+            ]), source: "Test")
         )
 
         let lyricsDisplayed = await eventually { state.statusText == "Now" }
@@ -535,6 +535,76 @@ final class PlaybackTests: XCTestCase {
         }
         XCTAssertLessThan(updatedSyncDate, originalSyncDate)
         XCTAssertEqual(state.scheduledSyncInterval ?? -1, 2.0, accuracy: 0.001)
+    }
+
+    func testDelayedTimerCallbackCannotCancelReplacement() {
+        let timer = PlaybackTimer()
+        defer { timer.cancel() }
+        timer.schedule(after: 10, tolerance: 0) { XCTFail("Obsolete callback ran") }
+        let oldGeneration = timer.generation
+        var updates = 0
+        timer.schedule(after: 20, tolerance: 0) { updates += 1 }
+        let current = timer.generation
+
+        timer.fire(generation: oldGeneration)
+        XCTAssertEqual(timer.interval, 20)
+        XCTAssertEqual(timer.generation, current)
+        XCTAssertEqual(updates, 0)
+        timer.fire(generation: current)
+        timer.fire(generation: current)
+        XCTAssertEqual(updates, 1)
+        XCTAssertNil(timer.interval)
+    }
+
+    func testActiveClockClampsWithoutAdvancingPauseOrNegativeElapsedTime() {
+        let playing = makeTrack(source: .spotify, isPlaying: true, durationMs: 12_000, progressMs: 10_000)
+        let clock = PlaybackClock(track: playing, sampledAt: 100)
+        XCTAssertEqual(clock.progress(at: 98), 10_000)
+        XCTAssertEqual(clock.progress(at: 101.25), 11_250)
+        XCTAssertEqual(clock.progress(at: 103), 12_000)
+        XCTAssertEqual(clock.progress(at: .infinity), 12_000)
+        let paused = makeTrack(source: .spotify, isPlaying: false, progressMs: 10_000)
+        XCTAssertEqual(PlaybackClock(track: paused, sampledAt: 100).progress(at: 120), 10_000)
+    }
+
+    func testTransientFailureRetriesAtNextDeadlineWithoutRetryingConfirmedMiss() async {
+        let manager = ControlledMusicManager()
+        var now: TimeInterval = 100
+        let state = AppState(preferences: isolatedPreferences(), musicManager: manager, monotonicTime: { now })
+        defer { state.shutdown() }
+        let result = MusicPlaybackResult(track: makeTrack(source: .spotify, isPlaying: true), issue: nil)
+        _ = await eventually { manager.pendingPlaybackCount == 1 }
+        manager.resolveNextPlayback(with: result)
+        _ = await eventually { manager.lyricsCallCount == 1 }
+        manager.resolveLyrics(forTrackNamed: "Track", with: .transientFailure)
+        let waiting = await eventually { state.scheduledSyncInterval == 15 }
+        XCTAssertTrue(waiting)
+
+        now = 129
+        state.fireScheduledSyncForTesting()
+        _ = await eventually { manager.pendingPlaybackCount == 1 }
+        manager.resolveNextPlayback(with: result)
+        let shortened = await eventually { state.scheduledSyncInterval == 1 }
+        XCTAssertTrue(shortened)
+        XCTAssertEqual(manager.lyricsCallCount, 0)
+        XCTAssertNil(state.scheduledLyricDate)
+
+        now = 130
+        state.fireScheduledSyncForTesting()
+        _ = await eventually { manager.pendingPlaybackCount == 1 }
+        manager.resolveNextPlayback(with: result)
+        let retried = await eventually { manager.lyricsCallCount == 1 }
+        XCTAssertTrue(retried)
+        manager.resolveLyrics(forTrackNamed: "Track", with: .notFound)
+        _ = await eventually { state.scheduledSyncInterval == 15 }
+
+        now = 190
+        state.fireScheduledSyncForTesting()
+        _ = await eventually { manager.pendingPlaybackCount == 1 }
+        manager.resolveNextPlayback(with: result)
+        let didNotRetry = await eventually { state.scheduledSyncInterval == 15 }
+        XCTAssertTrue(didNotRetry)
+        XCTAssertEqual(manager.lyricsCallCount, 0)
     }
 
     func testScheduledLyricTimerAdvancesDisplayWithoutPlaybackIPC() async {
@@ -551,10 +621,10 @@ final class PlaybackTests: XCTestCase {
         _ = await eventually { manager.lyricsCallCount == 1 }
         manager.resolveLyrics(
             forTrackNamed: "Track",
-            with: (Lyrics(lines: [
+            with: .found(Lyrics(lines: [
                 LyricsLine(timeMs: 1_000, text: "Now"),
                 LyricsLine(timeMs: 2_000, text: "Next"),
-            ]), "Test")
+            ]), source: "Test")
         )
         _ = await eventually { state.statusText == "Now" }
         XCTAssertEqual(state.scheduledLyricInterval ?? -1, 1.0, accuracy: 0.001)
@@ -588,9 +658,9 @@ final class PlaybackTests: XCTestCase {
         now = 50.5
         manager.resolveLyrics(
             forTrackNamed: "Track",
-            with: (Lyrics(lines: [
+            with: .found(Lyrics(lines: [
                 LyricsLine(timeMs: 2_500, text: "First line"),
-            ]), "Test")
+            ]), source: "Test")
         )
 
         let scheduled = await eventually { state.scheduledLyricDate != nil }
@@ -623,7 +693,7 @@ final class PlaybackTests: XCTestCase {
             issue: nil
         ))
         _ = await eventually { manager.lyricsCallCount == 1 }
-        manager.resolveLyrics(forTrackNamed: "현지화된 제목", with: (nil, nil))
+        manager.resolveLyrics(forTrackNamed: "현지화된 제목", with: .notFound)
         _ = await eventually { state.scheduledSyncInterval == 15.0 }
 
         state.requestPlaybackRefresh(preferredPlayer: .spotify)
@@ -646,7 +716,7 @@ final class PlaybackTests: XCTestCase {
 
         manager.resolveLyrics(
             forTrackNamed: "Canonical Title",
-            with: (Lyrics(lines: [LyricsLine(timeMs: 0, text: "Recovered")]), "Test")
+            with: .found(Lyrics(lines: [LyricsLine(timeMs: 0, text: "Recovered")]), source: "Test")
         )
         let recoveredLyricsDisplayed = await eventually { state.statusText == "Recovered" }
         XCTAssertTrue(recoveredLyricsDisplayed)
@@ -670,7 +740,7 @@ final class PlaybackTests: XCTestCase {
         _ = await eventually { manager.lyricsCallCount == 1 }
         manager.resolveLyrics(
             forTrackNamed: "Localized Title",
-            with: (Lyrics(lines: [LyricsLine(timeMs: 0, text: "Found")]), "Test")
+            with: .found(Lyrics(lines: [LyricsLine(timeMs: 0, text: "Found")]), source: "Test")
         )
         _ = await eventually { state.statusText == "Found" }
 
@@ -754,8 +824,8 @@ final class PlaybackTests: XCTestCase {
         manager.resolveNextPlayback(with: .init(track: makeTrack(source: .spotify, isPlaying: false), issue: nil))
         let lookupStarted = await eventually { manager.lyricsCallCount == 1 }
         XCTAssertTrue(lookupStarted)
-        manager.resolveLyrics(forTrackNamed: "Track", with: (
-            Lyrics(lines: [LyricsLine(timeMs: 0, text: "Paused line")]), "Spotify 클라이언트"
+        manager.resolveLyrics(forTrackNamed: "Track", with: .found(
+            Lyrics(lines: [LyricsLine(timeMs: 0, text: "Paused line")]), source: "Spotify 클라이언트"
         ))
         let displayed = await eventually { state.statusText == "Paused line" }
         XCTAssertTrue(displayed)
@@ -770,10 +840,10 @@ final class PlaybackTests: XCTestCase {
         _ = await eventually { manager.playbackCallCount == 1 }
         manager.resolveNextPlayback(with: .init(track: makeTrack(source: .spotify, isPlaying: true), issue: nil))
         _ = await eventually { manager.lyricsCallCount == 1 }
-        manager.resolveLyrics(forTrackNamed: "Track", with: (Lyrics(lines: [
+        manager.resolveLyrics(forTrackNamed: "Track", with: .found(Lyrics(lines: [
             LyricsLine(timeMs: 1_000, text: "♪"),
             LyricsLine(timeMs: 2_000, text: "Voice resumes"),
-        ]), "Spotify 클라이언트"))
+        ]), source: "Spotify 클라이언트"))
         let gapDisplayed = await eventually { state.statusText == "" && state.sourceText?.contains("Spotify 클라이언트") == true }
         XCTAssertTrue(gapDisplayed)
         XCTAssertEqual(state.scheduledLyricInterval ?? -1, 1.0, accuracy: 0.05)
@@ -822,7 +892,7 @@ final class PlaybackTests: XCTestCase {
             issue: nil
         ))
         _ = await eventually { missingManager.lyricsCallCount == 1 }
-        missingManager.resolveLyrics(forTrackNamed: "Track", with: (nil, nil))
+        missingManager.resolveLyrics(forTrackNamed: "Track", with: .notFound)
         let missingScheduled = await eventually { missingState.scheduledSyncInterval == 15.0 }
         XCTAssertTrue(missingScheduled)
         XCTAssertEqual(missingState.scheduledSyncTolerance ?? -1, 2.0, accuracy: 0.001)
@@ -845,10 +915,10 @@ final class PlaybackTests: XCTestCase {
         _ = await eventually { syncedManager.lyricsCallCount == 1 }
         syncedManager.resolveLyrics(
             forTrackNamed: "Track",
-            with: (Lyrics(lines: [
+            with: .found(Lyrics(lines: [
                 LyricsLine(timeMs: 1_000, text: "Now"),
                 LyricsLine(timeMs: 1_500, text: "Next"),
-            ]), "Test")
+            ]), source: "Test")
         )
         let lyricScheduled = await eventually { syncedState.scheduledLyricInterval == 0.5 }
         XCTAssertTrue(lyricScheduled)
@@ -1075,12 +1145,12 @@ final class PlaybackTests: XCTestCase {
         _ = await eventually { manager.lyricsCallCount == 1 }
         manager.resolveLyrics(
             forTrackNamed: "Track",
-            with: (Lyrics(lines: [
+            with: .found(Lyrics(lines: [
                 LyricsLine(timeMs: 30_000, text: "Line at 30s"),
                 LyricsLine(timeMs: 38_000, text: "Line at 38s"),
                 LyricsLine(timeMs: 65_000, text: "Line at 65s"),
                 LyricsLine(timeMs: 70_000, text: "Line at 70s"),
-            ]), "Test")
+            ]), source: "Test")
         )
         _ = await eventually { state.statusText == "Line at 30s" }
 
@@ -1143,7 +1213,7 @@ final class PlaybackTests: XCTestCase {
             issue: nil
         ))
         _ = await eventually { manager.lyricsCallCount == 1 }
-        manager.resolveLyrics(forTrackNamed: "Track", with: (nil, nil))
+        manager.resolveLyrics(forTrackNamed: "Track", with: .notFound)
         let initialRendered = await eventually { state.statusText == "♫ Track — Artist" }
         XCTAssertTrue(initialRendered)
 
@@ -1265,7 +1335,7 @@ private final class ControlledMusicManager: MusicManaging {
     private var playbackContinuations: [CheckedContinuation<MusicPlaybackResult, Never>] = []
     private var lyricsContinuations: [(
         track: MusicTrack,
-        continuation: CheckedContinuation<(Lyrics?, String?), Never>
+        continuation: CheckedContinuation<LyricsResolution, Never>
     )] = []
 
     var playbackCallCount: Int { preferredPlayers.count }
@@ -1283,7 +1353,7 @@ private final class ControlledMusicManager: MusicManaging {
         }
     }
 
-    func getLyrics(for track: MusicTrack) async -> (Lyrics?, String?) {
+    func getLyrics(for track: MusicTrack) async -> LyricsResolution {
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 lyricsContinuations.append((track, continuation))
@@ -1295,7 +1365,7 @@ private final class ControlledMusicManager: MusicManaging {
                 else {
                     return
                 }
-                lyricsContinuations.remove(at: index).continuation.resume(returning: (nil, nil))
+                lyricsContinuations.remove(at: index).continuation.resume(returning: .notFound)
             }
         }
     }
@@ -1309,10 +1379,14 @@ private final class ControlledMusicManager: MusicManaging {
     }
 
     func resolveNextPlayback(with result: MusicPlaybackResult) {
+        guard !playbackContinuations.isEmpty else {
+            XCTFail("No pending playback refresh")
+            return
+        }
         playbackContinuations.removeFirst().resume(returning: result)
     }
 
-    func resolveLyrics(forTrackNamed name: String, with result: (Lyrics?, String?)) {
+    func resolveLyrics(forTrackNamed name: String, with result: LyricsResolution) {
         guard let index = lyricsContinuations.firstIndex(where: { $0.track.name == name }) else {
             XCTFail("No pending lyrics request for \(name)")
             return

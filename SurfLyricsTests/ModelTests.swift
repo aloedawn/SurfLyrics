@@ -2,6 +2,13 @@ import XCTest
 @testable import SurfLyrics
 
 final class ModelTests: XCTestCase {
+    func testLRCRepeatsAndGlobalOffset() {
+        XCTAssertEqual(
+            LRCParser.parse("[00:01][00:03.25]repeat\n[offset:-100]"),
+            [LyricsLine(timeMs: 900, text: "repeat"), LyricsLine(timeMs: 3150, text: "repeat")]
+        )
+    }
+
     func testLRCParserRejectsOverflowingAndUnrepresentableTimestamps() {
         let invalid = [
             "[9223372036854775807:00.00]Overflow",
@@ -39,7 +46,7 @@ final class ModelTests: XCTestCase {
         )
     }
 
-    func testLRCParserPureSwiftScannerHandlesColonFractionsMetadataAndWhitespace() {
+    func testLRCParserHandlesColonFractionsMetadataAndWhitespace() {
         let lines = LRCParser.parse(
             """
             [ar:Artist Name]
@@ -154,7 +161,7 @@ final class ModelTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {
         let suite = "ModelTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         return defaults
     }
 }

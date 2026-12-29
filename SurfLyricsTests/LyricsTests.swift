@@ -538,7 +538,7 @@ final class AuxiliaryRequestTests: XCTestCase {
     }
 
     func testLateTokenRejectionDoesNotInvalidateAlreadyRefreshedToken() async throws {
-        let defaults = UserDefaults(suiteName: "AuxiliaryRequestTests.\(UUID().uuidString)")!
+        let defaults = makeDefaults()
         let preferences = AppPreferences(defaults: defaults)
         preferences.storeMusixmatchToken("old-token", expiresAt: Date().addingTimeInterval(600))
         let client = musixmatch(preferences: preferences)
@@ -580,10 +580,15 @@ final class AuxiliaryRequestTests: XCTestCase {
         return URLSession(configuration: configuration)
     }
 
+    private func makeDefaults() -> UserDefaults {
+        let suite = "AuxiliaryRequestTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return defaults
+    }
+
     private func musixmatch(preferences: AppPreferences? = nil) -> MusixmatchClient {
-        let preferences = preferences ?? AppPreferences(defaults:
-            UserDefaults(suiteName: "AuxiliaryRequestTests.\(UUID().uuidString)")!
-        )
+        let preferences = preferences ?? AppPreferences(defaults: makeDefaults())
         return MusixmatchClient(preferences: preferences, urlSession: session(), decoder: LyricsPayloadDecoder())
     }
 
@@ -604,6 +609,38 @@ final class LyricsServiceTests: XCTestCase {
         MockURLProtocol.state.reset()
     }
 
+    func testEarlierTransientFailureSurvivesLaterProviderMiss() async {
+        let defaults = makeDefaults()
+        defaults.set(true, forKey: AppPreferenceKey.lyricsSourceSpotifyClient)
+        defaults.set(false, forKey: AppPreferenceKey.lyricsSourceLRCLIB)
+        defaults.set(true, forKey: AppPreferenceKey.lyricsSourceMusixmatch)
+        AppPreferences(defaults: defaults).storeMusixmatchToken("fixture", expiresAt: Date().addingTimeInterval(600))
+        let client = SequencedSpotifyClient([.transientFailure, .notFound])
+        let service = makeService(defaults: defaults, spotifyClient: client)
+        MockURLProtocol.state.setHandler { _ in (404, Data()) }
+
+        let failure = await service.getLyrics(for: makeTrack())
+        let miss = await service.getLyrics(for: makeTrack())
+        XCTAssertEqual(failure, .transientFailure)
+        XCTAssertEqual(miss, .notFound)
+        XCTAssertEqual(MockURLProtocol.state.requestCount, 1)
+    }
+
+    func testEnabledProvidersUseCoreOrderAndExcludeIneligibleTracks() {
+        let defaults = makeDefaults()
+        let preferences = AppPreferences(defaults: defaults)
+        defaults.set(true, forKey: AppPreferenceKey.lyricsSourceSpotifyClient)
+        XCTAssertEqual(preferences.lyricsProviders(for: makeTrack()), [.spotifyClient, .lrclib, .musixmatch])
+        defaults.set(false, forKey: AppPreferenceKey.lyricsSourceLRCLIB)
+        XCTAssertEqual(preferences.lyricsProviders(for: makeTrack()), [.spotifyClient, .musixmatch])
+        let local = MusicTrack(source: .spotify, itemKind: .localTrack, name: "A", artist: "B", album: "",
+                               durationMs: 1000, progressMs: 0, isPlaying: true)
+        let episode = MusicTrack(source: .spotify, itemKind: .episode, name: "A", artist: "B", album: "",
+                                 durationMs: 1000, progressMs: 0, isPlaying: true)
+        XCTAssertEqual(preferences.lyricsProviders(for: local), [.musixmatch])
+        XCTAssertEqual(preferences.lyricsProviders(for: episode), [])
+    }
+
     func testSpotifyMissFallsBackToLRCLIBWithoutRequestingMusixmatch() async {
         let defaults = makeDefaults()
         defaults.set(true, forKey: AppPreferenceKey.lyricsSourceSpotifyClient)
@@ -614,8 +651,8 @@ final class LyricsServiceTests: XCTestCase {
             return (200, Data(Self.lrclibExactResponse.utf8))
         }
         let result = await service.getLyrics(for: makeTrack())
-        XCTAssertEqual(result.1, "LRCLIB")
-        XCTAssertEqual(result.0?.lines.first?.text, "Hello")
+        XCTAssertEqual(result.source, "LRCLIB")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Hello")
         let clientRequests = await client.requestCount
         XCTAssertEqual(clientRequests, 1)
         XCTAssertEqual(MockURLProtocol.state.requestCount, 1)
@@ -632,7 +669,7 @@ final class LyricsServiceTests: XCTestCase {
             return (200, Data(Self.musixmatchResponse.utf8))
         }
         let result = await service.getLyrics(for: makeTrack())
-        XCTAssertEqual(result.1, "Musixmatch")
+        XCTAssertEqual(result.source, "Musixmatch")
         let clientRequests = await client.requestCount
         XCTAssertEqual(clientRequests, 1)
         XCTAssertEqual(MockURLProtocol.state.requestHosts, [
@@ -650,9 +687,9 @@ final class LyricsServiceTests: XCTestCase {
 
         let offline = await service.getLyrics(for: makeTrack())
         let connected = await service.getLyrics(for: makeTrack())
-        XCTAssertEqual(offline.1, "LRCLIB")
-        XCTAssertEqual(connected.1, "Spotify 클라이언트")
-        XCTAssertEqual(connected.0, clientLyrics)
+        XCTAssertEqual(offline.source, "LRCLIB")
+        XCTAssertEqual(connected.source, "Spotify 클라이언트")
+        XCTAssertEqual(connected.lyrics, clientLyrics)
         XCTAssertEqual(MockURLProtocol.state.requestCount, 1)
         let clientRequests = await client.requestCount
         XCTAssertEqual(clientRequests, 2)
@@ -693,9 +730,9 @@ final class LyricsServiceTests: XCTestCase {
         let first = await service.getLyrics(for: makeTrack())
         let second = await service.getLyrics(for: makeTrack())
 
-        XCTAssertEqual(first.0?.lines.first?.text, "Hello")
-        XCTAssertEqual(first.1, "LRCLIB")
-        XCTAssertEqual(second.0, first.0)
+        XCTAssertEqual(first.lyrics?.lines.first?.text, "Hello")
+        XCTAssertEqual(first.source, "LRCLIB")
+        XCTAssertEqual(second.lyrics, first.lyrics)
         XCTAssertEqual(MockURLProtocol.state.requestCount, 1)
     }
 
@@ -738,8 +775,8 @@ final class LyricsServiceTests: XCTestCase {
 
         let result = await service.getLyrics(for: track)
 
-        XCTAssertEqual(result.0?.lines.first?.text, "Canonical")
-        XCTAssertEqual(result.1, "LRCLIB")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Canonical")
+        XCTAssertEqual(result.source, "LRCLIB")
         XCTAssertEqual(MockURLProtocol.state.requestCount, 2)
     }
 
@@ -765,8 +802,8 @@ final class LyricsServiceTests: XCTestCase {
 
         let result = await service.getLyrics(for: track)
 
-        XCTAssertEqual(result.0?.lines.first?.text, "Recovered")
-        XCTAssertEqual(result.1, "LRCLIB")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Recovered")
+        XCTAssertEqual(result.source, "LRCLIB")
         XCTAssertEqual(MockURLProtocol.state.requestCount, 3)
     }
 
@@ -806,8 +843,8 @@ final class LyricsServiceTests: XCTestCase {
 
         let result = await service.getLyrics(for: track)
 
-        XCTAssertEqual(result.0?.lines.first?.text, "Canonical fallback")
-        XCTAssertEqual(result.1, "LRCLIB")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Canonical fallback")
+        XCTAssertEqual(result.source, "LRCLIB")
         XCTAssertEqual(MockURLProtocol.state.requestCount, 5)
     }
 
@@ -889,8 +926,8 @@ final class LyricsServiceTests: XCTestCase {
 
         let result = await service.getLyrics(for: makeTrack())
 
-        XCTAssertEqual(result.0?.lines.first?.text, "Hello")
-        XCTAssertEqual(result.1, "Musixmatch")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Hello")
+        XCTAssertEqual(result.source, "Musixmatch")
         XCTAssertEqual(MockURLProtocol.state.requestCount, 4)
     }
 
@@ -910,9 +947,9 @@ final class LyricsServiceTests: XCTestCase {
         let first = await service.getLyrics(for: makeTrack())
         let second = await service.getLyrics(for: makeTrack())
 
-        XCTAssertEqual(first.0?.lines.first?.text, "Hello")
-        XCTAssertEqual(first.1, "Musixmatch")
-        XCTAssertEqual(second.0, first.0)
+        XCTAssertEqual(first.lyrics?.lines.first?.text, "Hello")
+        XCTAssertEqual(first.source, "Musixmatch")
+        XCTAssertEqual(second.lyrics, first.lyrics)
         XCTAssertEqual(MockURLProtocol.state.requestCount, 1)
     }
 
@@ -934,8 +971,8 @@ final class LyricsServiceTests: XCTestCase {
             artist: "Beyoncé feat. JAY-Z"
         ))
 
-        XCTAssertEqual(result.0?.lines.first?.text, "Canonical")
-        XCTAssertEqual(result.1, "Musixmatch")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Canonical")
+        XCTAssertEqual(result.source, "Musixmatch")
     }
 
     func testMusixmatchRejectsConflictingEdition() async {
@@ -953,8 +990,8 @@ final class LyricsServiceTests: XCTestCase {
 
         let result = await service.getLyrics(for: makeTrack())
 
-        XCTAssertNil(result.0)
-        XCTAssertNil(result.1)
+        XCTAssertNil(result.lyrics)
+        XCTAssertNil(result.source)
     }
 
     func testMusixmatchRejectsSubtitleWithoutMatchedTrackMetadata() async {
@@ -972,8 +1009,8 @@ final class LyricsServiceTests: XCTestCase {
 
         let result = await service.getLyrics(for: makeTrack())
 
-        XCTAssertNil(result.0)
-        XCTAssertNil(result.1)
+        XCTAssertNil(result.lyrics)
+        XCTAssertNil(result.source)
     }
 
     func testNonFiniteProviderDurationDoesNotCrashDecoder() async {
@@ -990,8 +1027,8 @@ final class LyricsServiceTests: XCTestCase {
 
         let result = await service.getLyrics(for: makeTrack())
 
-        XCTAssertEqual(result.0?.lines.first?.text, "Safe")
-        XCTAssertEqual(result.1, "LRCLIB")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Safe")
+        XCTAssertEqual(result.source, "LRCLIB")
     }
 
     func testOverflowProviderDurationDoesNotCrashDecoder() async {
@@ -1008,8 +1045,8 @@ final class LyricsServiceTests: XCTestCase {
 
         let result = await service.getLyrics(for: makeTrack())
 
-        XCTAssertEqual(result.0?.lines.first?.text, "Safe")
-        XCTAssertEqual(result.1, "LRCLIB")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Safe")
+        XCTAssertEqual(result.source, "LRCLIB")
     }
 
     func testExpiredMusixmatchTokenIsRefreshedBeforeLyricsRequest() async {
@@ -1032,7 +1069,7 @@ final class LyricsServiceTests: XCTestCase {
 
         let result = await service.getLyrics(for: makeTrack())
 
-        XCTAssertEqual(result.0?.lines.first?.text, "Hello")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Hello")
         XCTAssertEqual(preferences.musixmatchToken, "fresh-token")
         XCTAssertEqual(MockURLProtocol.state.requestCount, 2)
     }
@@ -1060,8 +1097,8 @@ final class LyricsServiceTests: XCTestCase {
         let first = await service.getLyrics(for: makeTrack())
         let second = await service.getLyrics(for: makeTrack())
 
-        XCTAssertNil(first.0)
-        XCTAssertNil(second.0)
+        XCTAssertEqual(first, .transientFailure)
+        XCTAssertEqual(second, .transientFailure)
         XCTAssertEqual(MockURLProtocol.state.requestCount, 1)
     }
 
@@ -1129,7 +1166,7 @@ final class LyricsServiceTests: XCTestCase {
             return (200, Data(Self.musixmatchResponse.utf8))
         }
         let result = await service.getLyrics(for: makeTrack())
-        XCTAssertEqual(result.0?.lines.first?.text, "Hello")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Hello")
         XCTAssertEqual(preferences.musixmatchToken, "fresh-token")
         XCTAssertEqual(MockURLProtocol.state.requestCount, 3)
     }
@@ -1153,7 +1190,7 @@ final class LyricsServiceTests: XCTestCase {
 
         let result = await service.getLyrics(for: makeTrack())
 
-        XCTAssertEqual(result.0?.lines.first?.text, "Hello")
+        XCTAssertEqual(result.lyrics?.lines.first?.text, "Hello")
         XCTAssertEqual(preferences.musixmatchToken, "fresh-token")
         XCTAssertEqual(MockURLProtocol.state.requestCount, 3)
     }
@@ -1171,7 +1208,7 @@ final class LyricsServiceTests: XCTestCase {
             return (401, Data())
         }
         let result = await service.getLyrics(for: makeTrack())
-        XCTAssertNil(result.0)
+        XCTAssertNil(result.lyrics)
         XCTAssertNil(preferences.musixmatchToken)
         XCTAssertEqual(MockURLProtocol.state.requestCount, 3)
     }
@@ -1187,10 +1224,10 @@ final class LyricsServiceTests: XCTestCase {
             (200, Data(#"{"message":{"header":{"status_code":200},"body":{"macro_calls":{"matcher.track.get":{"message":{"header":{"status_code":503},"body":[]}}}}}}"#.utf8))
         }
         let failed = await service.getLyrics(for: makeTrack())
-        XCTAssertNil(failed.0)
+        XCTAssertNil(failed.lyrics)
         MockURLProtocol.state.setHandler { _ in (200, Data(Self.musixmatchResponse.utf8)) }
         let recovered = await service.getLyrics(for: makeTrack())
-        XCTAssertEqual(recovered.0?.lines.first?.text, "Hello")
+        XCTAssertEqual(recovered.lyrics?.lines.first?.text, "Hello")
         XCTAssertEqual(MockURLProtocol.state.requestCount, 2)
     }
 
@@ -1236,7 +1273,7 @@ final class LyricsServiceTests: XCTestCase {
     private func makeDefaults() -> UserDefaults {
         let suite = "LyricsServiceTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         defaults.set(false, forKey: AppPreferenceKey.lyricsSourceSpotifyClient)
         return defaults
     }

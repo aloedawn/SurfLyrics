@@ -1,10 +1,12 @@
 import Foundation
 
-enum LyricsProvider: CaseIterable, Hashable, Sendable {
-    // Declaration order is the lookup priority, including after a cached fallback hit.
-    case spotifyClient
-    case lrclib
-    case musixmatch
+enum LyricsProvider: Int, CaseIterable, Hashable, Sendable {
+    // Stable identifiers shared by SurfCore's provider mask and cache.
+    case spotifyClient = 0
+    case lrclib = 1
+    case musixmatch = 2
+
+    var mask: UInt8 { 1 << rawValue }
 
     var displayName: String {
         switch self {
@@ -12,6 +14,23 @@ enum LyricsProvider: CaseIterable, Hashable, Sendable {
         case .lrclib: "LRCLIB"
         case .musixmatch: "Musixmatch"
         }
+    }
+}
+
+/// Final result after trying all enabled providers, including alternative metadata.
+enum LyricsResolution: Equatable, Sendable {
+    case found(Lyrics, source: String)
+    case notFound
+    case transientFailure
+
+    var lyrics: Lyrics? {
+        guard case let .found(lyrics, _) = self else { return nil }
+        return lyrics
+    }
+
+    var source: String? {
+        guard case let .found(_, source) = self else { return nil }
+        return source
     }
 }
 

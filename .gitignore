@@ -21,3 +21,6 @@ SurfLyrics.xcodeproj/project.xcworkspace/xcuserdata/
 
 # Local agent settings
 /.claude/settings.local.json
+
+# Rust
+/rust/*/target/
