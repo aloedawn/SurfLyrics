@@ -6,11 +6,11 @@ Windows 미디어 세션의 Spotify 또는 Apple Music 곡 정보와 재생 위�
 
 Windows 11 x64 또는 .NET 10이 지원하는 Windows 10 LTSC/Enterprise x64 환경을 사용하세요. Windows API 대상은 Windows 10 2004 (19041) 이상입니다.
 
-### 설치 프로그램과 WinGet
+### GitHub 릴리스에서 설치
 
 [Windows 1.3.0 릴리스](https://github.com/aloedawn/SurfLyrics/releases/tag/windows-v1.3.0)의 `SurfLyrics-1.3.0-windows-x64-setup.exe`를 사용하면 개발 도구 없이 현재 사용자 계정에 설치할 수 있습니다. 설치 후 시작 메뉴에서 SurfLyrics를 실행하세요. 이전 PowerShell 설치본이 있으면 먼저 트레이에서 종료하고 설치된 앱에서 제거하세요. 개인 설정 파일은 유지됩니다.
 
-WinGet 공개 카탈로그 등록 여부는 `winget search --id aloedawn.SurfLyrics --exact --source winget`으로 확인할 수 있습니다. 검색될 때는 `winget install --id aloedawn.SurfLyrics --exact --source winget`을 사용하세요. 로컬 매니페스트 사용이 허용된 PC에서는 릴리스의 WinGet 파일을 한 폴더에 풀고 `winget install --manifest .\winget`으로도 설치할 수 있습니다. 설치 경로는 `%LOCALAPPDATA%\Programs\SurfLyrics`로 고정됩니다.
+설치 경로는 `%LOCALAPPDATA%\Programs\SurfLyrics`로 고정됩니다. 설치 파일을 확인하려면 같은 릴리스의 `SHA256SUMS.txt`와 PowerShell의 `Get-FileHash .\SurfLyrics-1.3.0-windows-x64-setup.exe` 결과를 비교하세요.
 
 ### 소스에서 설치
 

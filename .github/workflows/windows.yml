@@ -69,25 +69,15 @@ jobs:
           if (-not $proc.WaitForExit(60000) -or $proc.ExitCode -ne 0) { throw 'Diagnostics process failed' }
           $status = Get-Content $report -Raw | ConvertFrom-Json
           $status | ConvertTo-Json
-          if (!$status.spotifyBridgeEmbedded) { throw 'Bridge missing' }
+          if (!$status.spotifyBridgeEmbedded -or !$status.settingsLoaded -or !$status.taskbarLoaded -or
+              !$status.trayVisible -or $status.taskbarRenderError) { throw 'App diagnostics failed' }
+          Get-FileHash $installer
           Invoke-SurfSetup (Join-Path $app 'unins000.exe')
           if ((Test-Path $key) -or (Test-Path "$app/SurfLyrics.exe")) { throw 'Uninstall incomplete' }
-      - name: Generate WinGet manifests for this exact installer
-        run: |
-          $installer = (Resolve-Path "build/windows/SurfLyrics-$env:SURF_VERSION-windows-x64-setup.exe").Path
-          $manifests = Join-Path $PWD 'build/windows/winget'
-          ./scripts/render-winget.ps1 -Version $env:SURF_VERSION -Installer $installer -OutputDirectory $manifests
-          if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
-            winget validate --manifest $manifests
-            if ($LASTEXITCODE) { throw 'WinGet validation failed' }
-          }
-          Get-FileHash $installer
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SurfLyrics-windows-x64
-          path: |
-            build/windows/*-setup.exe
-            build/windows/winget/*.yaml
+          path: build/windows/*-setup.exe
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
