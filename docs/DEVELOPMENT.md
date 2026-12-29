@@ -2,6 +2,8 @@
 
 ## Build & Run
 
+Install stable Rust with Cargo and the `aarch64-apple-darwin` target. With rustup, run `rustup target add aarch64-apple-darwin`. The Xcode build phase finds Cargo in `$CARGO_HOME/bin`, `~/.cargo/bin`, Homebrew, or PATH. First builds need access to the locked crates. Xcode invokes Cargo on each build so edits under `rust/core/src/` trigger incremental compilation. Cargo puts the optimized static library in the target's intermediate directory. The installed app needs no Rust toolchain.
+
 Open `SurfLyrics.xcodeproj` in Xcode 27. The `SurfLyrics` scheme builds the menu-bar app for macOS 27 on Apple Silicon with Hardened Runtime enabled (non-sandboxed, direct Apple Events and direct Spotify connection management).
 
 ## Icons
@@ -10,10 +12,17 @@ Edit `SurfLyrics/AppIcon.icon` in Icon Composer. It uses editable SVG layers and
 
 ## Architecture
 
+### Rust core and Swift integration
+- `rust/core` owns LRC parsing, candidate selection, Spotify payload validation, LRCLIB and Musixmatch request and response handling, provider order, per-source cache keys and expiry, and playback timing. The Windows branch links the crate directly. Keep the crate, its lockfile and the C headers identical on both branches.
+- Swift calls the C interface in `rust/core/include/SurfCore.h`. Return lyric lines through synchronous callbacks. Copy each borrowed UTF-8 slice before the callback returns. Release every owned `SLBuffer` with `sl_free`. Positive cache entries hold a retained Swift value until eviction, invalidation or teardown.
+- The macOS host owns AppKit and SwiftUI, Apple Events, URLSession, Spotify lifecycle and playback notifications. The core has no UI, network or OS callbacks running in the background.
+
 ### Playback & Scheduling
 - `AppleEventClient` and `AppleEventPlayerProbe` query Spotify and Apple Music directly via `NSAppleEventDescriptor.sendEvent` (no `NSAppleScript` / OSA component loading). Synced playback polls use a 1-property position-only fast path (`pPos`), falling back to the 3-property fast path (`pPlS`, `pPos`, track key) on seek/drift, stall, or near end-of-track, and full metadata on track change or player events.
-- `AppState` drives lyric line transitions with an in-memory `PlaybackClock` and `lyricTimer` (piggybacking a `pPos` check when `>= 1.5s` has elapsed since the last sync), while `syncTimer` handles ceiling drift/seek correction (`2.0s` playing with lyrics, `15s` paused/stopped/no-lyrics/podcasts).
-- When no supported music player is running (`.noRunningPlayers`), `AppState` stops all periodic timers (zero wakeups) and wakes on `NSWorkspace` launch, termination, wake, and `DistributedNotificationCenter` playback events.
+- `PlaybackCoordinator` merges concurrent refresh requests. `PlaybackClock` projects position from monotonic time. `PlaybackScheduler` schedules a single next-line timer and a correction timer. Stale callbacks cannot fire after a seek or cancellation.
+- A line change can check position after 1.5 seconds without a sample. Ordinary synced playback corrects every 2 seconds, loading every 5 seconds, and paused or unsynced playback at most 15 seconds apart. End-of-track and retry deadlines adjust the schedule.
+- With no supported player running, both timers stop. Workspace events and distributed notifications wake the app.
+- `LyricsCoordinator` discards late replies and retries a transient failure after 30 seconds through the existing sync timer. Individual provider cooldowns remain in force.
 
 ### Lyrics & Connection
 - `LyricsService` applies `LyricsProvider` order (`spotifyClient` → `lrclib` → `musixmatch`), using `LyricsCache` across all providers (caching `.found` and confirmed `.notFound`, never `.transientFailure`). Manual reloads invalidate cached entries for the current track.
@@ -26,9 +35,15 @@ Edit `SurfLyrics/AppIcon.icon` in Icon Composer. It uses editable SVG layers and
 
 ```sh
 node --test scripts/spotify-client-bridge.test.mjs
-bash -n scripts/package-app.sh scripts/render-cask.sh scripts/release.sh
+for script in scripts/*.sh; do bash -n "$script" || exit 1; done
+cargo test --locked --manifest-path rust/core/Cargo.toml
+cargo clippy --locked --manifest-path rust/core/Cargo.toml --all-targets -- -D warnings
 xcodebuild test -project SurfLyrics.xcodeproj -scheme SurfLyrics -destination 'platform=macOS'
 ```
+
+### Repeatable performance comparison
+
+Run `python3 scripts/benchmark-core.py --runs 7` in a checkout with Git history. The script compiles the Swift baseline (`93fab38`, configurable with `--baseline`) and the current Swift/Rust implementation with optimizations. Each run processes 2,000 synthetic tracks per scenario, including a cache hit and 192 line lookups per track. The search scenario uses 16 candidates. It alternates process order, checks the results and reports CPU time, wall time and peak RSS in JSON. Peak RSS includes process startup and fixture creation. The timed loop excludes them. This benchmark does not exercise the UI, players, network or idle wakeups.
 
 ## Packaging & Release (GitHub / Homebrew)
 

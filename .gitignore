@@ -28,3 +28,6 @@ SurfLyrics.xcodeproj/project.xcworkspace/xcuserdata/
 .vs/
 *.user
 *.suo
+
+# Rust
+/rust/*/target/

@@ -126,10 +126,10 @@ final class SpotifyClientLyricsTests: XCTestCase {
         let service = LyricsService(preferences: AppPreferences(defaults: defaults), spotifyClient: provider)
         let testTrack = track()
         let first = await service.getLyrics(for: testTrack)
-        XCTAssertNil(first.0)
+        XCTAssertEqual(first, .transientFailure)
         let second = await service.getLyrics(for: testTrack)
-        XCTAssertEqual(second.0, lyrics)
-        XCTAssertEqual(second.1, "Spotify 클라이언트")
+        XCTAssertEqual(second.lyrics, lyrics)
+        XCTAssertEqual(second.source, "Spotify 클라이언트")
         let count = await provider.requestCount
         XCTAssertEqual(count, 2)
     }
@@ -150,22 +150,22 @@ final class SpotifyClientLyricsTests: XCTestCase {
 
         let miss = await service.getLyrics(for: testTrack)
         let cachedMiss = await service.getLyrics(for: testTrack)
-        XCTAssertNil(miss.0)
-        XCTAssertNil(cachedMiss.0)
+        XCTAssertEqual(miss, .notFound)
+        XCTAssertEqual(cachedMiss, .notFound)
         var count = await provider.requestCount
         XCTAssertEqual(count, 1)
 
         service.invalidateCache(for: testTrack)
         let hit = await service.getLyrics(for: testTrack)
         let cachedHit = await service.getLyrics(for: testTrack)
-        XCTAssertEqual(hit.0, firstLyrics)
-        XCTAssertEqual(cachedHit.0, firstLyrics)
+        XCTAssertEqual(hit.lyrics, firstLyrics)
+        XCTAssertEqual(cachedHit.lyrics, firstLyrics)
         count = await provider.requestCount
         XCTAssertEqual(count, 2)
 
         service.invalidateCache(for: testTrack)
         let reloaded = await service.getLyrics(for: testTrack)
-        XCTAssertEqual(reloaded.0, refreshedLyrics)
+        XCTAssertEqual(reloaded.lyrics, refreshedLyrics)
         count = await provider.requestCount
         XCTAssertEqual(count, 3)
     }
@@ -200,8 +200,8 @@ final class SpotifyClientLyricsTests: XCTestCase {
             urlSession: URLSession(configuration: configuration), spotifyClient: provider
         )
         let result = await service.getLyrics(for: track())
-        XCTAssertEqual(result.0, lyrics)
-        XCTAssertEqual(result.1, "Spotify 클라이언트")
+        XCTAssertEqual(result.lyrics, lyrics)
+        XCTAssertEqual(result.source, "Spotify 클라이언트")
     }
 
     private func track() -> MusicTrack {

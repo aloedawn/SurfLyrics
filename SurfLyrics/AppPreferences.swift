@@ -52,13 +52,20 @@ struct AppPreferences {
 
     func lyricsProviders(for track: MusicTrack) -> [LyricsProvider] {
         guard track.itemKind.supportsLyricsLookup else { return [] }
-        return LyricsProvider.allCases.filter { provider in
-            switch provider {
-            case .spotifyClient: usesSpotifyClient && track.source == .spotify && track.itemKind == .track
-            case .lrclib: usesLRCLIB
-            case .musixmatch: usesMusixmatch
-            }
+        var enabled: UInt8 = 0
+        if usesSpotifyClient, track.source == .spotify, track.itemKind == .track {
+            enabled |= LyricsProvider.spotifyClient.mask
         }
+        if usesLRCLIB { enabled |= LyricsProvider.lrclib.mask }
+        if usesMusixmatch { enabled |= LyricsProvider.musixmatch.mask }
+
+        var providers: [LyricsProvider] = []
+        while let provider = LyricsProvider(rawValue: SurfCore.nextProvider(
+            enabled: enabled, after: providers.last?.rawValue ?? -1
+        )) {
+            providers.append(provider)
+        }
+        return providers
     }
 
     var musixmatchTokenExists: Bool {

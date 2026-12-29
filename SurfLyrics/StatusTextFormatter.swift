@@ -12,15 +12,7 @@ struct StatusTextFormatter {
             return trackDescription(for: track)
         }
         // A timed blank or music-note-only line is an instrumental gap, rendered as the idle icon.
-        return Self.isInstrumental(lyricsLine) ? "" : lyricsLine
-    }
-
-    private static let instrumentalSymbols = CharacterSet(
-        charactersIn: "♪♫♬♩🎵🎶\u{FE0E}\u{FE0F}"
-    ).union(.whitespacesAndNewlines)
-
-    private static func isInstrumental(_ text: String) -> Bool {
-        text.unicodeScalars.allSatisfy { instrumentalSymbols.contains($0) }
+        return SurfCore.isInstrumental(lyricsLine) ? "" : lyricsLine
     }
 
     func sourceDescription(for track: MusicTrack, lyricsSource: String?) -> String {

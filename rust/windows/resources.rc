@@ -1,0 +1,4 @@
+// The native tray and Explorer use the same multi-resolution app icon.
+// 24 is RT_MANIFEST. Keep this file header-free for llvm-rc cross builds.
+101 ICON "../../windows/SurfLyrics.Windows/Assets/SurfLyrics.ico"
+1 24 "../../windows/SurfLyrics.Windows/app.manifest"

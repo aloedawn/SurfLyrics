@@ -8,7 +8,7 @@ Spotify와 Apple Music에서 재생 중인 곡의 동기화 가사를 표시하�
 
 ## Windows 버전
 
-Windows 11 x64용 네이티브 WPF 앱을 `windows/`에 제공합니다. Spotify / Apple Music의 Windows 미디어 세션을 읽으며, 기존 Spotify 가사 브리지를 공유합니다. .NET 10 SDK로 빌드한 자체 포함 실행 파일은 .NET 설치 없이 사용할 수 있습니다.
+Windows x64용 상주 앱은 Rust와 Win32로 미디어 세션을 읽고 DirectWrite로 가사를 표시합니다. 설정창을 열 때만 WinUI 3 프로세스가 실행됩니다. 소스 빌드에는 Rust MSVC, Windows SDK와 .NET 10 SDK가 필요합니다. 자세한 준비 사항은 [빌드와 검증](docs/WINDOWS.md#빌드와-검증)을 참고하세요.
 
 ```powershell
 pwsh -File scripts/test-windows.ps1
@@ -49,7 +49,7 @@ Spotify 데스크톱 앱에 로그인된 상태에서 **Spotify 가사 자동 �
 
 - App Sandbox 외부에서 Hardened Runtime으로 동작하며, 재생 정보 조회는 `NSAppleScript` 대신 직접 Apple Events를 사용합니다.
 - 재생 중인 앱이 없을 때는 주기적 타이머를 멈춰 유휴 CPU 깨우기를 줄이고, 앱 실행·종료·절전 해제 알림으로 상태를 복구합니다.
-- 가사 라인 전환은 자체 재생 시계(`lyricTimer`)로 처리하며, 탐색·변동 보정만 저빈도 동기화(`syncTimer`)로 확인합니다.
+- 가사 라인 전환은 재생 시계로 다음 줄이 시작될 때 예약합니다. 탐색과 시간 차이를 보정할 때만 재생 위치를 다시 확인합니다.
 - 재연결 중 같은 곡이 선택되어 있으면 재생 위치와 재생·일시정지 상태를 복구합니다. 사용자가 바꾼 곡을 이전 곡으로 되돌리지 않습니다.
 - 연결 실패 시 켜져 있는 다음 가사 소스로 넘어갑니다. 반복 재시작을 막기 위해 자동 재시도에는 대기 시간이 있습니다.
 - 로컬 디버깅 연결은 `127.0.0.1:43827`에만 열리며, Spotify를 완전히 종료하면 연결도 닫힙니다.
@@ -60,8 +60,10 @@ Spotify 데스크톱 앱에 로그인된 상태에서 **Spotify 가사 자동 �
 | 경로 | 내용 |
 | --- | --- |
 | `SurfLyrics/` | 메뉴 막대 앱, 직접 Apple Events 탐지, 가사 공급자, 자동 연결, Icon Composer 원본 |
+| `rust/core/` | 공통 Rust 엔진, 가사 해석·후보 선택·캐시·재생 시간 계산, Swift용 C 헤더 |
 | `SurfLyricsTests/` | Apple Event·가사 매칭·우선순위·캐시·타이머 회귀 검사 |
-| `windows/` | Windows WPF 앱, 가사 핵심 로직, Windows 회귀 검사 |
+| `rust/windows/` | Win32 상주 앱, Windows 미디어 세션, DirectWrite 가사 표시, 트레이 |
+| `windows/` | WinUI 3 설정창, 기존 WPF 비교용 앱과 C# 회귀 검사 |
 | `scripts/` | Developer ID 패키징, Cask 렌더링, GitHub/Homebrew 릴리스 스크립트, 브리지 검사 |
 | `docs/` | 설치·개발 안내와 아이콘 미리보기 |
 

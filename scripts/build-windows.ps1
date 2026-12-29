@@ -2,24 +2,51 @@
 param(
     [string]$Dotnet = 'dotnet',
     [string]$OutputDirectory = '',
-    [switch]$Run
+    [switch]$Run,
+    [string]$Cargo = 'cargo',
+    [switch]$LegacyWpf
 )
 $ErrorActionPreference = 'Stop'
-$taskRepoRoot = Split-Path $PSScriptRoot -Parent
-if (!$OutputDirectory) { $OutputDirectory = Join-Path $taskRepoRoot 'build/windows/win-x64' }
-$OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
-& $Dotnet restore (Join-Path $taskRepoRoot 'windows/SurfLyrics.Windows/SurfLyrics.Windows.csproj') --configfile (Join-Path $taskRepoRoot 'windows/NuGet.Config') -r win-x64 -p:SelfContained=true
-if ($LASTEXITCODE -ne 0) { throw 'Windows dependency restore failed.' }
-& $Dotnet publish (Join-Path $taskRepoRoot 'windows/SurfLyrics.Windows/SurfLyrics.Windows.csproj') -c Release -r win-x64 --self-contained true --no-restore -o $OutputDirectory
-if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed.' }
-$taskSettingsProject = Join-Path $taskRepoRoot 'windows/SurfLyrics.Settings/SurfLyrics.Settings.csproj'
-& $Dotnet restore $taskSettingsProject --configfile (Join-Path $taskRepoRoot 'windows/NuGet.Config') -r win-x64 -p:SelfContained=true
-if ($LASTEXITCODE -ne 0) { throw 'WinUI settings dependency restore failed.' }
-& $Dotnet publish $taskSettingsProject -c Release -r win-x64 --self-contained true --no-restore -o (Join-Path $OutputDirectory 'Settings')
-if ($LASTEXITCODE -ne 0) { throw 'WinUI settings publish failed.' }
-Copy-Item -LiteralPath (Join-Path $taskRepoRoot 'windows/SurfLyrics.Windows/Assets/Fonts/OFL.txt') -Destination (Join-Path $OutputDirectory 'Pretendard-JP-LICENSE.txt')
-Copy-Item -LiteralPath (Join-Path $taskRepoRoot 'LICENSE') -Destination (Join-Path $OutputDirectory 'LICENSE.txt')
-Copy-Item -LiteralPath (Join-Path $taskRepoRoot 'docs/WINDOWS.md') -Destination (Join-Path $OutputDirectory 'WINDOWS.md')
-Copy-Item -LiteralPath (Join-Path $taskRepoRoot 'docs/WINDOWS_ANIMATION.md') -Destination (Join-Path $OutputDirectory 'WINDOWS_ANIMATION.md')
-Get-FileHash -LiteralPath (Join-Path $OutputDirectory 'SurfLyrics.exe') -Algorithm SHA256
-if ($Run) { Start-Process -FilePath (Join-Path $OutputDirectory 'SurfLyrics.exe') }
+. (Join-Path $PSScriptRoot 'windows-package.ps1')
+$repoRoot = Split-Path $PSScriptRoot -Parent
+if (!$OutputDirectory) {
+    $OutputDirectory = Join-Path $repoRoot 'build/windows/win-x64'
+    if ($LegacyWpf) { $OutputDirectory += '-wpf' }
+}
+$OutputDirectory = Resolve-SurfDirectory $OutputDirectory
+
+function Publish-SurfDotnet([string]$Project, [string]$Destination) {
+    $file = Join-Path $repoRoot "windows/$Project/$Project.csproj"
+    & $Dotnet restore $file --configfile (Join-Path $repoRoot 'windows/NuGet.Config') -r win-x64 -p:SelfContained=true
+    if ($LASTEXITCODE -ne 0) { throw "$Project restore failed." }
+    & $Dotnet publish $file -c Release -r win-x64 --self-contained true --no-restore -o $Destination
+    if ($LASTEXITCODE -ne 0) { throw "$Project publish failed." }
+}
+
+$stage = New-SurfStage $OutputDirectory
+try {
+    if ($LegacyWpf) {
+        Publish-SurfDotnet 'SurfLyrics.Windows' $stage
+    } else {
+        $manifest = Join-Path $repoRoot 'rust/windows/Cargo.toml'
+        $targetDir = Join-Path $repoRoot 'build/windows/cargo'
+        if ($env:CARGO_TARGET_DIR) { $targetDir = $env:CARGO_TARGET_DIR }
+        $triple = 'x86_64-pc-windows-msvc'
+        & $Cargo build --locked --manifest-path $manifest --release --target $triple --target-dir $targetDir --bin surflyrics
+        if ($LASTEXITCODE -ne 0) { throw 'Windows Rust build failed.' }
+        Copy-Item -LiteralPath (Join-Path $targetDir "$triple/release/surflyrics.exe") -Destination (Join-Path $stage 'SurfLyrics.exe')
+    }
+    Publish-SurfDotnet 'SurfLyrics.Settings' (Join-Path $stage 'Settings')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'windows/SurfLyrics.Windows/Assets/Fonts/OFL.txt') -Destination (Join-Path $stage 'Pretendard-JP-LICENSE.txt')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE.txt')
+    foreach ($doc in 'WINDOWS.md','WINDOWS_ANIMATION.md') {
+        Copy-Item -LiteralPath (Join-Path $repoRoot "docs/$doc") -Destination $stage
+    }
+    Write-SurfManifest $stage 'Build'
+    Invoke-SurfSwap -Destination $OutputDirectory -Incoming $stage -Kind Build
+} finally {
+    if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
+}
+$exe = Join-Path $OutputDirectory 'SurfLyrics.exe'
+Get-FileHash -LiteralPath $exe -Algorithm SHA256
+if ($Run) { Start-Process -FilePath $exe }

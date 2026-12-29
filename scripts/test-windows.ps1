@@ -1,19 +1,25 @@
 [CmdletBinding()]
-param([string]$Dotnet = 'dotnet')
+param([string]$Dotnet = 'dotnet', [string]$Cargo = 'cargo', [switch]$LegacyWpf)
 $ErrorActionPreference = 'Stop'
-$taskRepoRoot = Split-Path $PSScriptRoot -Parent
-$taskTests = Join-Path $taskRepoRoot 'windows/SurfLyrics.Tests/SurfLyrics.Tests.csproj'
-& $Dotnet restore $taskTests --configfile (Join-Path $taskRepoRoot 'windows/NuGet.Config')
-if ($LASTEXITCODE -ne 0) { throw 'Windows test dependency restore failed.' }
-& $Dotnet run --project $taskTests -c Release --no-restore
-if ($LASTEXITCODE -ne 0) { throw 'Windows regression checks failed.' }
-& node --test (Join-Path $taskRepoRoot 'scripts/spotify-client-bridge.test.mjs')
-if ($LASTEXITCODE -ne 0) { throw 'Shared Spotify bridge checks failed.' }
+$repoRoot = Split-Path $PSScriptRoot -Parent
+& (Join-Path $PSScriptRoot 'test-windows-package.ps1')
+foreach ($crate in 'core','windows') {
+    & $Cargo test --locked --manifest-path (Join-Path $repoRoot "rust/$crate/Cargo.toml")
+    if ($LASTEXITCODE -ne 0) { throw "Rust $crate tests failed." }
+}
+& node --test (Join-Path $PSScriptRoot 'spotify-client-bridge.test.mjs') (Join-Path $PSScriptRoot 'spotify-now-playing.test.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'Spotify bridge checks failed.' }
 
-& node --test (Join-Path $taskRepoRoot 'scripts/spotify-now-playing.test.mjs')
-if ($LASTEXITCODE -ne 0) { throw 'Windows Spotify now-playing checks failed.' }
-$taskSettingsProject = Join-Path $taskRepoRoot 'windows/SurfLyrics.Settings/SurfLyrics.Settings.csproj'
-& $Dotnet restore $taskSettingsProject --configfile (Join-Path $taskRepoRoot 'windows/NuGet.Config')
+$config = Join-Path $repoRoot 'windows/NuGet.Config'
+if ($LegacyWpf) {
+    $tests = Join-Path $repoRoot 'windows/SurfLyrics.Tests/SurfLyrics.Tests.csproj'
+    & $Dotnet restore $tests --configfile $config
+    if ($LASTEXITCODE -ne 0) { throw 'Legacy Windows test dependency restore failed.' }
+    & $Dotnet run --project $tests -c Release --no-restore
+    if ($LASTEXITCODE -ne 0) { throw 'Legacy Windows regression checks failed.' }
+}
+$settings = Join-Path $repoRoot 'windows/SurfLyrics.Settings/SurfLyrics.Settings.csproj'
+& $Dotnet restore $settings --configfile $config -r win-x64 -p:SelfContained=true
 if ($LASTEXITCODE -ne 0) { throw 'WinUI settings dependency restore failed.' }
-& $Dotnet build $taskSettingsProject -c Release --no-restore
+& $Dotnet build $settings -c Release --no-restore -r win-x64 --self-contained true
 if ($LASTEXITCODE -ne 0) { throw 'WinUI settings build failed.' }

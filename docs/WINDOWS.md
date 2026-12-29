@@ -1,24 +1,28 @@
 # SurfLyrics for Windows
 
-Windows 미디어 세션의 Spotify 또는 Apple Music 곡 정보와 재생 위치에 맞춰, 작업 표시줄 오른쪽 알림 아이콘 바로 왼쪽에 동기화 가사를 표시합니다. 가사 표시는 WPF/.NET 10, 설정창은 **WinUI 3 네이티브**이며 macOS 소스와 별도로 `windows/`에 있습니다.
+Windows 미디어 세션의 Spotify 또는 Apple Music 곡 정보와 재생 위치에 맞춰, 작업 표시줄 오른쪽 알림 아이콘 바로 왼쪽에 동기화 가사를 표시합니다. 상주 앱은 **Rust · Win32 · DirectWrite**로 구현하고, 설정창을 열 때만 WinUI 3 프로세스를 실행합니다. 가사 처리 코드는 macOS와 공유하는 `rust/core/`에, 작업 표시줄과 미디어 세션 연동은 `rust/windows/`에 있습니다.
 
 ## 설치 및 실행
 
 Windows 11 x64 또는 .NET 10이 지원하는 Windows 10 LTSC/Enterprise x64 환경을 사용하세요. Windows API 대상은 Windows 10 2004 (19041) 이상입니다.
 
-영구 설치 스크립트를 실행하면 `%LOCALAPPDATA%\Programs\SurfLyrics`에 자체 포함 앱을 설치하고 시작 메뉴 바로가기와 설치된 앱 항목을 등록합니다.
+저장소에서 직접 설치하려면 아래 [빌드와 검증](#빌드와-검증)의 도구를 먼저 준비하세요. 설치 스크립트는 `%LOCALAPPDATA%\Programs\SurfLyrics`에 앱을 설치하고 시작 메뉴 바로가기와 설치된 앱 항목을 등록합니다. 처음 설치할 때 로그인 시 실행을 원하지 않으면 `-SkipStartupUpdate`를 추가하세요. 업데이트할 때는 기존 선택을 유지합니다.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1
 ```
 
+업데이트·제거 전에는 트레이 메뉴에서 앱을 종료하세요. 설치 폴더는 비어 있거나 SurfLyrics의 파일 목록과 SHA-256이 일치해야 합니다. 사용자가 추가하거나 수정한 파일이 있으면 작업이 중단되므로 그 파일을 먼저 별도 보관하세요. 연결된 폴더와 다른 앱이 등록한 경로는 사용하지 않습니다. 기존 WPF 설치가 등록 정보와 일치하면 해당 폴더 전체를 `SurfLyrics.previous-…`로 보존하고 새 앱을 설치합니다. 이전 폴더의 제거 스크립트에는 원래 경로가 기록되어 있으니 실행하지 마세요.
+
+등록에 실패하면 기존 폴더와 등록 정보를 복구합니다. 제거하려면 Windows의 **설치된 앱 → SurfLyrics → 제거**를 사용하세요. 개인 설정 파일은 유지됩니다.
+
 수동 실행 시에는 배포 폴더 전체를 원하는 위치에 보관합니다. `SurfLyrics.exe`와 `Settings/` 폴더가 함께 있어야 합니다.
 
 1. Spotify 또는 Apple Music 데스크톱 앱에서 음악을 재생합니다. Windows 미디어 컨트롤에 곡 정보를 제공하는 앱이어야 합니다.
 2. `SurfLyrics.exe`를 실행합니다. 기본적으로 작업 표시줄에 가사를 표시하고 간주와 대기 상태에는 음표를 표시합니다.
-3. 실행 중인 음악 앱이 없을 때는 SMTC 이벤트 대기 상태로 전환하여 불필요한 주기적 폴링을 멈추며, 재생 중에는 자체 재생 시계와 저빈도 동기화(`PositionOnly`/`TrackAndState`)로 동작합니다.
+3. 실행 중인 음악 앱이 없을 때는 SMTC 이벤트 대기 상태로 전환하여 불필요한 주기적 폴링을 멈추며, 재생 중에는 자체 재생 시계와 저빈도 동기화로 동작합니다.
 
-.NET과 Windows App SDK 런타임은 배포 폴더에 포함되어 별도 설치가 필요하지 않습니다. 가사에는 **Pretendard JP 1.3.9 Light (굵기 300)**를 앱에 포함하여 사용합니다. 시스템 폰트 설치는 필요하지 않습니다.
+설정창에 필요한 .NET과 Windows App SDK 런타임은 `Settings/`에 포함됩니다. 가사에는 **Pretendard JP 1.3.9 Light (굵기 300)**를 앱에 포함하여 사용합니다. 시스템 폰트 설치는 필요하지 않습니다.
 
 가사 영역은 클릭이 아래 작업 표시줄로 통과하는 표시 전용입니다. **트레이 음표 아이콘을 우클릭**하면 설정·재생/일시정지·가사 다시 불러오기·종료 메뉴가 열립니다. 메뉴의 배경과 글자색은 Windows 앱의 밝은/어두운 테마를 함께 따르고 고대비 모드에서는 시스템 색상을 사용합니다.
 
@@ -34,7 +38,7 @@ WinUI 3의 네이티브 ToggleSwitch·Slider·Button·ContentDialog와 Mica 배�
 
 이동은 macOS에서 측정한 response 0.5초·damping 0.8 스프링 모델을 사용합니다. 현재 왼쪽 위치에서 전체 새 가사를 렌더링하고, 길어지면 왼쪽으로, 짧아지면 오른쪽으로 이동합니다. 약 1.516%의 작은 오버슈트가 있고 정착 시간은 이동 거리에 따라 달라집니다. 전환 도중 다른 가사가 들어오면 현재 위치와 속도를 이어받으며 같은 가사는 애니메이션을 다시 시작하지 않습니다. 글자를 가로로 늘리거나 줄이지 않습니다.
 
-120Hz 모델의 정착 판정과 화면 렌더링을 분리하고 프레임 사이의 위치를 계산합니다. WPF 렌더링 시스템에 기본 모니터의 주사율을 요청하며 고정 15/30/60 FPS 타이머는 사용하지 않습니다. 실제 표시 속도는 주사율과 Windows 렌더링 성능에 따라 달라집니다. 모델 출처와 검증 범위는 [Windows 애니메이션 검증](WINDOWS_ANIMATION.md)에 기록했습니다.
+120Hz 모델의 정착 판정과 화면 렌더링을 분리하고 프레임 사이의 위치를 계산합니다. 전환 중에만 별도 스레드가 `DwmFlush`로 화면 합성 주기에 맞춰 다음 프레임을 요청합니다. 실제 표시 속도는 주사율과 Windows 렌더링 성능에 따라 달라집니다. [Windows 애니메이션 검증](WINDOWS_ANIMATION.md)은 모델 출처와 기존 WPF 버전의 측정 기록입니다.
 
 설정은 `%LOCALAPPDATA%\SurfLyrics\settings.json`에 저장됩니다. 실제 가사, Spotify 쿠키와 접근 토큰은 파일에 저장하지 않습니다. Musixmatch 임시 토큰은 앱 메모리에만 보관합니다.
 
@@ -56,20 +60,39 @@ Windows 미디어 세션은 곡 ID를 제공하지 않습니다. Spotify의 현�
 
 ## 빌드와 검증
 
-Windows x64, .NET 10 SDK, Node.js가 필요합니다. Visual Studio는 필수가 아닙니다.
+Windows x64에서 다음 도구를 준비하세요.
+
+- Rust stable MSVC와 `x86_64-pc-windows-msvc` 대상
+- Visual Studio Build Tools의 x64 C++ 도구와 Windows 10/11 SDK. 리소스 컴파일러를 자동으로 찾지 못하면 환경 변수 `RC`에 `rc.exe` 경로를 지정하세요.
+- 설정창을 빌드할 .NET 10 SDK, 검사에 사용할 Node.js 및 PowerShell
 
 ```powershell
 pwsh -File scripts/test-windows.ps1
 pwsh -File scripts/build-windows.ps1 -Run
 ```
 
-SDK가 PATH에 없으면 `-Dotnet C:\path\to\dotnet.exe`를 전달하세요. 결과는 `build/windows/win-x64/`에 생성되며 `-OutputDirectory`로 변경할 수 있습니다. 가사 앱, WinUI 3 설정 앱과 런타임, 라이선스와 이 안내가 포함됩니다.
+도구가 PATH에 없으면 `-Dotnet C:\path\to\dotnet.exe` 및 `-Cargo C:\path\to\cargo.exe`를 사용하세요. 기본 배포 폴더는 `build/windows/win-x64/`이며, 기존 빌드에 파일 목록이 없으면 `-OutputDirectory`로 새 폴더를 지정하세요. 가사 앱, WinUI 3 설정 앱과 런타임, 라이선스와 이 안내가 포함됩니다.
+
+이전 WPF 버전을 성능 비교용으로 빌드하려면 `pwsh -File scripts/build-windows.ps1 -LegacyWpf`를 사용하세요. 결과는 `build/windows/win-x64-wpf/`에 생성됩니다. `test-windows.ps1 -LegacyWpf`는 기존 C# 검사도 함께 실행합니다. 설치·제거 보호 동작만 확인하는 `pwsh -File scripts/test-windows-package.ps1`는 임시 디렉터리와 모의 등록 정보만 사용합니다.
 
 회귀 검사는 LRC 시간·간주·탐색, 후보 매칭, 응답·루프백 검증, 소스 우선순위·실패 대체·캐시·취소, 재생 시간 계산, 공유 Spotify 브리지와 Windows 곡 ID 추출을 확인합니다. 설정 앱의 WinUI 3 빌드도 검증합니다.
 
-`SurfLyrics.exe --diagnostics C:\path\result.json`은 실제 UI·트레이·작업 표시줄·설정 앱과 Windows 미디어 API를 확인한 뒤 종료합니다. 곡명·가사·인증 정보는 진단 결과에 기록하지 않습니다.
+`SurfLyrics.exe --diagnostics C:\path\result.json`은 실제 UI·트레이·작업 표시줄·설정 앱과 Windows 미디어 API를 확인한 뒤 종료합니다. 곡명·가사·인증 정보는 진단 결과에 기록하지 않습니다. `taskbarRenderError`는 렌더링에 실패한 경우 HRESULT를 기록합니다.
 
-### 2026-10-09 검증
+### CPU와 메모리 측정
+
+같은 PC에서 두 앱을 한 번에 하나씩 실행합니다. 같은 곡과 재생 구간, 주사율, 애니메이션 설정을 사용하고 설정창을 닫은 뒤 안정된 상태에서 측정하세요. 아래 명령은 현재 실행 중인 앱만 읽습니다. `-Build`와 `-Scenario`는 측정 조건을 표시하는 이름입니다.
+
+```powershell
+# Rust 버전 실행 중
+pwsh -File scripts/benchmark-windows.ps1 -Build Rust -Scenario Playback -Seconds 120
+# Rust를 종료하고 WPF 버전을 실행한 뒤
+pwsh -File scripts/benchmark-windows.ps1 -Build WPF -Scenario Playback -Seconds 120
+```
+
+대기 상태는 `Idle`, 곡 전환 중에는 `TrackChanges`로 기록하세요. CPU는 한 코어 기준이며, 작업 집합(Working Set)에는 공유 메모리가 포함되고 프로세스 전용 커밋 크기(Private Bytes)에는 디스크로 이동한 메모리가 포함될 수 있습니다.
+
+### 이전 WPF 버전의 검증 기록 · 2026-10-09
 
 Windows 11 x64 (빌드 26300), Microsoft Store Spotify 1.303.264.0에서 실제 동기화 가사 28줄을 Spotify 클라이언트 소스로 수신했습니다. 트레이 아이콘 우클릭에서 설정을 열고 WinUI 3 설정을 저장하는 동작을 확인했습니다. 가사 영역은 글자가 있는 위치에서도 클릭이 아래 창으로 통과하며 별도의 보조 가사 창은 포함하지 않습니다.
 

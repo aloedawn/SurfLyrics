@@ -35,19 +35,22 @@ final class LyricsService {
         spotifyMetadataResolver = SpotifyMetadataResolver(urlSession: urlSession)
     }
 
-    func getLyrics(for track: MusicTrack) async -> (Lyrics?, String?) {
+    func getLyrics(for track: MusicTrack) async -> LyricsResolution {
         let interval = signposter.beginInterval("LyricsLoad")
         defer { signposter.endInterval("LyricsLoad", interval) }
-        guard track.itemKind.supportsLyricsLookup, !Task.isCancelled else { return (nil, nil) }
+        guard track.itemKind.supportsLyricsLookup else { return .notFound }
+        guard !Task.isCancelled else { return .transientFailure }
 
         var canonicalTrack: MusicTrack?
         var didResolveMetadata = false
+        var hadTransientFailure = false
         for provider in preferences.lyricsProviders(for: track) {
             let result = await fetch(from: provider, for: track)
-            guard !Task.isCancelled else { return (nil, nil) }
+            guard !Task.isCancelled else { return .transientFailure }
             if let lyrics = result.lyrics {
-                return (lyrics, provider.displayName)
+                return .found(lyrics, source: provider.displayName)
             }
+            if result == .transientFailure { hadTransientFailure = true }
 
             // Client lyrics use the stable Spotify ID and never need translated metadata.
             guard provider != .spotifyClient else { continue }
@@ -55,16 +58,17 @@ final class LyricsService {
                 canonicalTrack = await canonicalAlternative(for: track)
                 didResolveMetadata = true
             }
-            guard !Task.isCancelled else { return (nil, nil) }
+            guard !Task.isCancelled else { return .transientFailure }
             if let canonicalTrack {
                 let canonicalResult = await fetch(from: provider, for: canonicalTrack)
-                guard !Task.isCancelled else { return (nil, nil) }
+                guard !Task.isCancelled else { return .transientFailure }
                 if let lyrics = canonicalResult.lyrics {
-                    return (lyrics, provider.displayName)
+                    return .found(lyrics, source: provider.displayName)
                 }
+                if canonicalResult == .transientFailure { hadTransientFailure = true }
             }
         }
-        return (nil, nil)
+        return hadTransientFailure ? .transientFailure : .notFound
     }
 
     func invalidateCache(for track: MusicTrack) {

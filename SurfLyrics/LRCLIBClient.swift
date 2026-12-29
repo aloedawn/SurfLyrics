@@ -41,64 +41,50 @@ final class LRCLIBClient {
         return Task.isCancelled ? .transientFailure : titleSearch
     }
 
-    func fetchExact(for track: MusicTrack) async -> LyricsFetchResult {
-        let trackName = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let artist = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-        let album = Self.exactLookupAlbum(for: track)
-        guard !trackName.isEmpty, !artist.isEmpty, !album.isEmpty, track.durationMs > 0 else {
-            return .notFound
-        }
+    private enum Step: UInt8 {
+        case exact, artistSearch, titleSearch, album
+    }
 
-        var components = URLComponents(string: "https://lrclib.net/api/get")!
-        components.queryItems = [
-            URLQueryItem(name: "artist_name", value: artist),
-            URLQueryItem(name: "track_name", value: trackName),
-            URLQueryItem(name: "album_name", value: album),
-            URLQueryItem(
-                name: "duration",
-                value: String(Int((Double(track.durationMs) / 1000.0).rounded()))
-            ),
-        ]
+    private struct Lookup: Decodable {
+        let endpoint: String
+        let parameters: [String: String]
+    }
 
-        guard let request = request(from: components) else { return .transientFailure }
-        switch await responseData(for: request) {
-        case let .success(data):
-            return await decoder.decodeLRCLIB(data)
-        case .notFound:
-            return .notFound
-        case .transientFailure:
-            return .transientFailure
+    private static func lookup(_ step: Step, for track: MusicTrack) -> Data {
+        SurfCore.trackData(track).withUnsafeBytes { bytes in
+            SurfCore.data(sl_lrclib_query(
+                step.rawValue, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count
+            ))
         }
     }
 
-    /// Apple Music names singles and EPs "Title - Single" / "Title - EP"; LRCLIB stores the bare
-    /// release title, so the exact lookup would otherwise always miss for those releases.
     static func exactLookupAlbum(for track: MusicTrack) -> String {
-        let album = track.album.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard track.source == .appleMusic else { return album }
-        for suffix in [" - Single", " - EP"] where album.hasSuffix(suffix) {
-            let bare = album.dropLast(suffix.count).trimmingCharacters(in: .whitespacesAndNewlines)
-            return bare.isEmpty ? album : bare
-        }
-        return album
+        (try? JSONDecoder().decode(String.self, from: lookup(.album, for: track))) ?? ""
+    }
+
+    func fetchExact(for track: MusicTrack) async -> LyricsFetchResult {
+        await fetch(.exact, for: track)
     }
 
     func search(for track: MusicTrack, includeArtist: Bool) async -> LyricsFetchResult {
+        await fetch(includeArtist ? .artistSearch : .titleSearch, for: track)
+    }
+
+    private func fetch(_ step: Step, for track: MusicTrack) async -> LyricsFetchResult {
         guard !Task.isCancelled else { return .transientFailure }
-
-        let trackName = track.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let artist = track.artist.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trackName.isEmpty else { return .notFound }
-
-        var components = URLComponents(string: "https://lrclib.net/api/search")!
-        components.queryItems = [URLQueryItem(name: "track_name", value: trackName)]
-        if includeArtist, !artist.isEmpty {
-            components.queryItems?.append(URLQueryItem(name: "artist_name", value: artist))
-        }
-
+        guard let lookup = try? JSONDecoder().decode(Lookup.self, from: Self.lookup(step, for: track))
+        else { return .notFound }
+        var components = URLComponents(string: "https://lrclib.net/api/")!
+        components.path += lookup.endpoint
+        // Stable parameter ordering also keeps URLSession cache keys deterministic.
+        components.queryItems = lookup.parameters.sorted { $0.key < $1.key }
+            .map { URLQueryItem(name: $0.key, value: $0.value) }
+        components.percentEncodedQuery = components.percentEncodedQuery?
+            .replacingOccurrences(of: "+", with: "%2B")
         guard let request = request(from: components) else { return .transientFailure }
         switch await responseData(for: request) {
         case let .success(data):
+            if step == .exact { return await decoder.decodeLRCLIB(data) }
             return await decoder.decodeLRCLIBSearch(data, expectedTrack: track)
         case .notFound:
             return .notFound
@@ -137,9 +123,8 @@ final class LRCLIBClient {
                 return .notFound
             }
             if httpResponse.statusCode == 429 {
-                let retryAfter = TimeInterval(httpResponse.value(forHTTPHeaderField: "Retry-After") ?? "")
-                    ?? 60
-                retryNotBefore = Date().addingTimeInterval(max(1, retryAfter))
+                let retryAfter = Self.retryDelay(httpResponse.value(forHTTPHeaderField: "Retry-After"))
+                retryNotBefore = Date().addingTimeInterval(retryAfter)
                 logger.error("LRCLIB rate limit reached")
                 return .transientFailure
             }
@@ -154,6 +139,18 @@ final class LRCLIBClient {
             }
             return .transientFailure
         }
+    }
+
+    private static func retryDelay(_ header: String?) -> TimeInterval {
+        guard let header else { return 60 }
+        if let seconds = TimeInterval(header), seconds.isFinite {
+            return max(1, seconds)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return max(1, formatter.date(from: header)?.timeIntervalSinceNow ?? 60)
     }
 
     private func waitForRequestSlot() async -> Bool {

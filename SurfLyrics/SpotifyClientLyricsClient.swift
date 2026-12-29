@@ -16,7 +16,6 @@ actor SpotifyClientLyricsClient: SpotifyClientLyricsProviding {
     private let connection: (any SpotifyConnectionPreparing)?
     private let evaluator: (@Sendable (String) async throws -> Data)?
     private let warmupDelay: @Sendable () async throws -> Void
-    private let jsonDecoder = JSONDecoder()
     private var cachedSocketURL: URL?
 
     init(
@@ -56,7 +55,7 @@ actor SpotifyClientLyricsClient: SpotifyClientLyricsProviding {
                     value = try await evaluate(expression)
                 }
                 try Task.checkCancellation()
-                result = Self.decode(value, expectedTrack: track, decoder: jsonDecoder)
+                result = Self.decode(value, expectedTrack: track)
             } catch {
                 // Do not log CDP responses or request objects, which can contain client internals.
                 result = .transientFailure
@@ -146,51 +145,6 @@ actor SpotifyClientLyricsClient: SpotifyClientLyricsProviding {
     }
 
     nonisolated static func decode(_ data: Data, expectedTrack: MusicTrack) -> LyricsFetchResult {
-        decode(data, expectedTrack: expectedTrack, decoder: JSONDecoder())
-    }
-
-    private nonisolated static func decode(
-        _ data: Data,
-        expectedTrack: MusicTrack,
-        decoder: JSONDecoder
-    ) -> LyricsFetchResult {
-        guard data.count <= 1_000_000,
-            let payload = try? decoder.decode(ClientLyricsPayload.self, from: data)
-        else { return .transientFailure }
-        guard payload.trackID == expectedTrack.sourceTrackID else { return .transientFailure }
-        switch payload.status {
-        case "notFound", "unsynced": return .notFound
-        case "found": break
-        default: return .transientFailure
-        }
-        guard payload.syncType == "LINE_SYNCED", let rawLines = payload.lines,
-            !rawLines.isEmpty, rawLines.count <= 10_000
-        else { return .notFound }
-
-        var lines: [LyricsLine] = []
-        let maximumTime = expectedTrack.durationMs > 0
-            ? min(86_370_000, expectedTrack.durationMs) + 30_000 : 86_400_000
-        for line in rawLines {
-            guard let time = Int(line.startTimeMs), time >= 0, time <= maximumTime,
-                time >= (lines.last?.timeMs ?? 0), line.words.utf8.count <= 16_384
-            else { return .transientFailure }
-            // Keep blank timed lines: Spotify uses these to clear the line during instrumental gaps.
-            lines.append(LyricsLine(timeMs: time, text: line.words))
-        }
-        guard lines.contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-        else { return .notFound }
-        return .found(Lyrics(lines: lines))
-    }
-}
-
-private struct ClientLyricsPayload: Decodable {
-    let status: String
-    let trackID: String?
-    let syncType: String?
-    let lines: [Line]?
-
-    struct Line: Decodable {
-        let startTimeMs: String
-        let words: String
+        SurfCore.decodeSpotify(data, track: expectedTrack)
     }
 }
