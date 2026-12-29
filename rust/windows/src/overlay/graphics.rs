@@ -15,8 +15,7 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
-const FONT: &[u8] =
-    include_bytes!("../../../../windows/SurfLyrics.Windows/Assets/Fonts/PretendardJP-Light.otf");
+const FONT: &[u8] = include_bytes!("../../../../windows/Assets/Fonts/PretendardJP-Light.otf");
 
 struct FontRegistration {
     factory: IDWriteFactory5,

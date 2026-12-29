@@ -34,12 +34,13 @@ function Invoke-FixtureCargo {
 }
 function Invoke-FixtureDotnet {
     $global:LASTEXITCODE = 0
+    if ($args[1] -notlike '*SurfLyrics.Settings.csproj' -or ![IO.File]::Exists($args[1])) {
+        throw 'Only the WinUI settings project can be published with dotnet.'
+    }
     if ($args[0] -eq 'publish') {
         $out = $args[[array]::IndexOf($args, '-o') + 1]
         [void][IO.Directory]::CreateDirectory($out)
-        if ($args[1] -like '*SurfLyrics.Settings.csproj') {
-            [IO.File]::WriteAllText((Join-Path $out 'SurfLyrics.Settings.exe'), 'WinUI')
-        } else { [IO.File]::WriteAllText((Join-Path $out 'SurfLyrics.exe'), 'WPF') }
+        [IO.File]::WriteAllText((Join-Path $out 'SurfLyrics.Settings.exe'), 'WinUI')
     }
 }
 
@@ -51,8 +52,12 @@ try {
     $outDir = Join-Path $root 'portable test'
     $build = Join-Path $PSScriptRoot 'build-windows.ps1'
     $stub = @{ Cargo = 'Invoke-FixtureCargo'; Dotnet = 'Invoke-FixtureDotnet'; OutputDirectory = $outDir }
-    $null = & $build @stub -LegacyWpf
-    Assert-Version $outDir 'WPF'
+    $null = & $build @stub
+    Assert-Version $outDir 'Rust'
+    if ([IO.File]::ReadAllText((Join-Path $outDir 'Settings/SurfLyrics.Settings.exe')) -ne 'WinUI') {
+        throw 'WinUI settings application missing from package'
+    }
+    # A subsequent build must safely replace its own package.
     $null = & $build @stub
     Assert-Version $outDir 'Rust'
     Assert-SurfPackage $outDir 'Build'

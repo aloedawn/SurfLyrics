@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-const source = fs.readFileSync(new URL("../windows/SurfLyrics.Windows/SpotifyNowPlayingBridge.js",import.meta.url),"utf8");
+const source = fs.readFileSync(new URL("../rust/windows/src/spotify/SpotifyNowPlayingBridge.js",import.meta.url),"utf8");
 const first = "0123456789abcdefghijkl", second = "abcdefghijkl0123456789";
 const item = (id=first,name="Song",artist="Artist") => ({ type:"track",uri:"spotify:track:"+id,name,artists:[{name:artist}] });
 function read({href="/album/0123456789abcdefghijkl",state=item(),alternate=null,host="xpui.app.spotify.com",artist="Artist",depth=0}={}) {

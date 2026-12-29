@@ -44,8 +44,8 @@ fn main() {
     println!("cargo:rerun-if-env-changed=RC");
     println!("cargo:rerun-if-env-changed=WindowsSdkDir");
     println!("cargo:rerun-if-changed=resources.rc");
-    println!("cargo:rerun-if-changed=../../windows/SurfLyrics.Windows/Assets/SurfLyrics.ico");
-    println!("cargo:rerun-if-changed=../../windows/SurfLyrics.Windows/app.manifest");
+    println!("cargo:rerun-if-changed=../../windows/Assets/SurfLyrics.ico");
+    println!("cargo:rerun-if-changed=app.manifest");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

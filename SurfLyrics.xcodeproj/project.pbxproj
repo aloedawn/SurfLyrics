@@ -383,7 +383,7 @@
 				SWIFT_OBJC_BRIDGING_HEADER = rust/core/include/SurfCore.h;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 26120303;
+				CURRENT_PROJECT_VERSION = 26122901;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 2RDF6J3XVV;
 				ENABLE_APP_SANDBOX = NO;
@@ -391,7 +391,7 @@
 				INFOPLIST_FILE = SurfLyrics/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = SurfLyrics;
 				MACOSX_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.2.4;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.aloedawn.surflyrics;
 				PRODUCT_NAME = SurfLyrics;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -536,7 +536,7 @@
 				SWIFT_OBJC_BRIDGING_HEADER = rust/core/include/SurfCore.h;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 26120303;
+				CURRENT_PROJECT_VERSION = 26122901;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = 2RDF6J3XVV;
 				ENABLE_APP_SANDBOX = NO;
@@ -544,7 +544,7 @@
 				INFOPLIST_FILE = SurfLyrics/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = SurfLyrics;
 				MACOSX_DEPLOYMENT_TARGET = 27.0;
-				MARKETING_VERSION = 1.2.4;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.aloedawn.surflyrics;
 				PRODUCT_NAME = SurfLyrics;
 				SWIFT_EMIT_LOC_STRINGS = YES;

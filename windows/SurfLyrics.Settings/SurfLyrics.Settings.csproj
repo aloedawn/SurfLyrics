@@ -14,8 +14,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2705" />
-    <Content Include="../SurfLyrics.Windows/Assets/SurfLyrics.ico" Link="Assets/SurfLyrics.ico" CopyToOutputDirectory="PreserveNewest" />
-    <Compile Include="../SurfLyrics.Windows/Preferences.cs" Link="Preferences.cs" />
-    <Compile Include="../SurfLyrics.Windows/SettingsProtocol.cs" Link="SettingsProtocol.cs" />
+    <Content Include="../Assets/SurfLyrics.ico" Link="Assets/SurfLyrics.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

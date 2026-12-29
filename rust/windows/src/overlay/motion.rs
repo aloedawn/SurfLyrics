@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn matches_measured_settling_vectors() {
         let data: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../windows/SurfLyrics.Tests/Fixtures/macos-spring-settling.json"
+            "../../tests/fixtures/macos-spring-settling.json"
         ))
         .unwrap();
         for case in data["Cases"].as_array().unwrap() {

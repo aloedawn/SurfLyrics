@@ -62,7 +62,7 @@ foreach($taskSize in @(16,20,24,32,40,48,64,128,256)){
  if($taskSize -eq 256 -and $PreviewPath){$taskBitmap.Save([IO.Path]::GetFullPath($PreviewPath),[Drawing.Imaging.ImageFormat]::Png)}
  $taskBitmap.Dispose();$taskStream.Dispose()
 }
-$taskOutput=Join-Path $taskRoot 'windows/SurfLyrics.Windows/Assets/SurfLyrics.ico'
+$taskOutput=Join-Path $taskRoot 'windows/Assets/SurfLyrics.ico'
 $taskFile=[IO.File]::Create($taskOutput)
 $taskWriter=[IO.BinaryWriter]::new($taskFile)
 try {

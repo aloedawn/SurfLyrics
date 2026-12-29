@@ -51,8 +51,7 @@ use tungstenite::{
 const PORT: u16 = 43827;
 const LIMIT: usize = 1_000_000;
 const BRIDGE: &str = include_str!("../../../SurfLyrics/SpotifyClientBridge.js");
-const NOW_PLAYING: &str =
-    include_str!("../../../windows/SurfLyrics.Windows/SpotifyNowPlayingBridge.js");
+const NOW_PLAYING: &str = include_str!("spotify/SpotifyNowPlayingBridge.js");
 const CANCELLED: &str = "Spotify 연결이 취소되었습니다.";
 const FAILED: &str = "Spotify 연결을 준비하지 못했습니다. 다른 가사 소스로 계속합니다.";
 const BUSY: &str = "연결 포트가 사용 중입니다. Spotify를 완전히 종료한 뒤 다시 시도해 주세요.";

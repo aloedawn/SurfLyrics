@@ -3,18 +3,15 @@
 Samples one already-running SurfLyrics process without changing playback or settings.
 .DESCRIPTION
 Run on the same machine with the same track, display refresh rate, timing and settings.
-Close the settings window and allow the app to warm up before each run. The label and
-scenario describe the run you arranged. This script does not start or stop any apps.
+Close the settings window and allow the app to warm up before each run. The selected
+scenario describes the run you arranged. This script does not start or stop any apps.
 Working set includes shared pages. Private bytes are committed memory, including pages
 that may have been swapped out. Sample maxima may miss brief allocation spikes.
 .EXAMPLE
-pwsh -File scripts/benchmark-windows.ps1 -Build WPF -Scenario Playback -Seconds 120
-.EXAMPLE
-pwsh -File scripts/benchmark-windows.ps1 -Build Rust -Scenario Playback -Seconds 120
+pwsh -File scripts/benchmark-windows.ps1 -Scenario Playback -Seconds 120
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [ValidateSet('WPF','Rust')] [string] $Build,
     [Parameter(Mandatory)] [ValidateSet('Idle','Playback','TrackChanges')] [string] $Scenario,
     [ValidateRange(1,3600)] [int] $Seconds = 60,
     [ValidateRange(100,1000)] [int] $IntervalMs = 1000,
@@ -56,7 +53,7 @@ try {
     $timer.Stop()
     $elapsed = $timer.Elapsed.TotalSeconds
     [ordered]@{
-        build = $Build
+        build = 'Rust'
         scenario = $Scenario
         seconds = [Math]::Round($elapsed, 3)
         samples = $samples

@@ -6,13 +6,21 @@ Windows 미디어 세션의 Spotify 또는 Apple Music 곡 정보와 재생 위�
 
 Windows 11 x64 또는 .NET 10이 지원하는 Windows 10 LTSC/Enterprise x64 환경을 사용하세요. Windows API 대상은 Windows 10 2004 (19041) 이상입니다.
 
+### 설치 프로그램과 WinGet
+
+[Windows 1.3.0 릴리스](https://github.com/aloedawn/SurfLyrics/releases/tag/windows-v1.3.0)의 `SurfLyrics-1.3.0-windows-x64-setup.exe`를 사용하면 개발 도구 없이 현재 사용자 계정에 설치할 수 있습니다. 설치 후 시작 메뉴에서 SurfLyrics를 실행하세요. 이전 PowerShell 설치본이 있으면 먼저 트레이에서 종료하고 설치된 앱에서 제거하세요. 개인 설정 파일은 유지됩니다.
+
+WinGet 공개 카탈로그 등록 여부는 `winget search --id aloedawn.SurfLyrics --exact --source winget`으로 확인할 수 있습니다. 검색될 때는 `winget install --id aloedawn.SurfLyrics --exact --source winget`을 사용하세요. 로컬 매니페스트 사용이 허용된 PC에서는 릴리스의 WinGet 파일을 한 폴더에 풀고 `winget install --manifest .\winget`으로도 설치할 수 있습니다. 설치 경로는 `%LOCALAPPDATA%\Programs\SurfLyrics`로 고정됩니다.
+
+### 소스에서 설치
+
 저장소에서 직접 설치하려면 아래 [빌드와 검증](#빌드와-검증)의 도구를 먼저 준비하세요. 설치 스크립트는 `%LOCALAPPDATA%\Programs\SurfLyrics`에 앱을 설치하고 시작 메뉴 바로가기와 설치된 앱 항목을 등록합니다. 처음 설치할 때 로그인 시 실행을 원하지 않으면 `-SkipStartupUpdate`를 추가하세요. 업데이트할 때는 기존 선택을 유지합니다.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-windows.ps1
 ```
 
-업데이트·제거 전에는 트레이 메뉴에서 앱을 종료하세요. 설치 폴더는 비어 있거나 SurfLyrics의 파일 목록과 SHA-256이 일치해야 합니다. 사용자가 추가하거나 수정한 파일이 있으면 작업이 중단되므로 그 파일을 먼저 별도 보관하세요. 연결된 폴더와 다른 앱이 등록한 경로는 사용하지 않습니다. 기존 WPF 설치가 등록 정보와 일치하면 해당 폴더 전체를 `SurfLyrics.previous-…`로 보존하고 새 앱을 설치합니다. 이전 폴더의 제거 스크립트에는 원래 경로가 기록되어 있으니 실행하지 마세요.
+업데이트·제거 전에는 트레이 메뉴에서 앱을 종료하세요. 설치 폴더는 비어 있거나 SurfLyrics의 파일 목록과 SHA-256이 일치해야 합니다. 사용자가 추가하거나 수정한 파일이 있으면 작업이 중단되므로 그 파일을 먼저 별도 보관하세요. 연결된 폴더와 다른 앱이 등록한 경로는 사용하지 않습니다. 파일 목록을 지원하기 전의 설치본이 등록 정보와 일치하면 해당 폴더 전체를 `SurfLyrics.previous-…`로 보존하고 새 앱을 설치합니다. 이전 폴더의 제거 스크립트에는 원래 경로가 기록되어 있으니 실행하지 마세요.
 
 등록에 실패하면 기존 폴더와 등록 정보를 복구합니다. 제거하려면 Windows의 **설치된 앱 → SurfLyrics → 제거**를 사용하세요. 개인 설정 파일은 유지됩니다.
 
@@ -38,7 +46,7 @@ WinUI 3의 네이티브 ToggleSwitch·Slider·Button·ContentDialog와 Mica 배�
 
 이동은 macOS에서 측정한 response 0.5초·damping 0.8 스프링 모델을 사용합니다. 현재 왼쪽 위치에서 전체 새 가사를 렌더링하고, 길어지면 왼쪽으로, 짧아지면 오른쪽으로 이동합니다. 약 1.516%의 작은 오버슈트가 있고 정착 시간은 이동 거리에 따라 달라집니다. 전환 도중 다른 가사가 들어오면 현재 위치와 속도를 이어받으며 같은 가사는 애니메이션을 다시 시작하지 않습니다. 글자를 가로로 늘리거나 줄이지 않습니다.
 
-120Hz 모델의 정착 판정과 화면 렌더링을 분리하고 프레임 사이의 위치를 계산합니다. 전환 중에만 별도 스레드가 `DwmFlush`로 화면 합성 주기에 맞춰 다음 프레임을 요청합니다. 실제 표시 속도는 주사율과 Windows 렌더링 성능에 따라 달라집니다. [Windows 애니메이션 검증](WINDOWS_ANIMATION.md)은 모델 출처와 기존 WPF 버전의 측정 기록입니다.
+120Hz 모델의 정착 판정과 화면 렌더링을 분리하고 프레임 사이의 위치를 계산합니다. 전환 중에만 별도 스레드가 `DwmFlush`로 화면 합성 주기에 맞춰 다음 프레임을 요청합니다. 실제 표시 속도는 주사율과 Windows 렌더링 성능에 따라 달라집니다. [Windows 애니메이션 검증](WINDOWS_ANIMATION.md)은 스프링 모델의 출처와 자동 검증 범위를 설명합니다.
 
 설정은 `%LOCALAPPDATA%\SurfLyrics\settings.json`에 저장됩니다. 실제 가사, Spotify 쿠키와 접근 토큰은 파일에 저장하지 않습니다. Musixmatch 임시 토큰은 앱 메모리에만 보관합니다.
 
@@ -73,7 +81,7 @@ pwsh -File scripts/build-windows.ps1 -Run
 
 도구가 PATH에 없으면 `-Dotnet C:\path\to\dotnet.exe` 및 `-Cargo C:\path\to\cargo.exe`를 사용하세요. 기본 배포 폴더는 `build/windows/win-x64/`이며, 기존 빌드에 파일 목록이 없으면 `-OutputDirectory`로 새 폴더를 지정하세요. 가사 앱, WinUI 3 설정 앱과 런타임, 라이선스와 이 안내가 포함됩니다.
 
-이전 WPF 버전을 성능 비교용으로 빌드하려면 `pwsh -File scripts/build-windows.ps1 -LegacyWpf`를 사용하세요. 결과는 `build/windows/win-x64-wpf/`에 생성됩니다. `test-windows.ps1 -LegacyWpf`는 기존 C# 검사도 함께 실행합니다. 설치·제거 보호 동작만 확인하는 `pwsh -File scripts/test-windows-package.ps1`는 임시 디렉터리와 모의 등록 정보만 사용합니다.
+설치·제거 보호 동작만 확인하는 `pwsh -File scripts/test-windows-package.ps1`는 임시 디렉터리와 모의 등록 정보만 사용합니다.
 
 회귀 검사는 LRC 시간·간주·탐색, 후보 매칭, 응답·루프백 검증, 소스 우선순위·실패 대체·캐시·취소, 재생 시간 계산, 공유 Spotify 브리지와 Windows 곡 ID 추출을 확인합니다. 설정 앱의 WinUI 3 빌드도 검증합니다.
 
@@ -81,32 +89,17 @@ pwsh -File scripts/build-windows.ps1 -Run
 
 ### CPU와 메모리 측정
 
-같은 PC에서 두 앱을 한 번에 하나씩 실행합니다. 같은 곡과 재생 구간, 주사율, 애니메이션 설정을 사용하고 설정창을 닫은 뒤 안정된 상태에서 측정하세요. 아래 명령은 현재 실행 중인 앱만 읽습니다. `-Build`와 `-Scenario`는 측정 조건을 표시하는 이름입니다.
+측정 전에 설정창을 닫고 앱이 안정된 상태가 될 때까지 기다리세요. 아래 명령은 현재 실행 중인 앱만 읽습니다. `-Scenario`는 측정 조건을 표시하는 이름이며 재생에는 영향을 주지 않습니다.
 
 ```powershell
-# Rust 버전 실행 중
-pwsh -File scripts/benchmark-windows.ps1 -Build Rust -Scenario Playback -Seconds 120
-# Rust를 종료하고 WPF 버전을 실행한 뒤
-pwsh -File scripts/benchmark-windows.ps1 -Build WPF -Scenario Playback -Seconds 120
+pwsh -File scripts/benchmark-windows.ps1 -Scenario Playback -Seconds 120
 ```
 
 대기 상태는 `Idle`, 곡 전환 중에는 `TrackChanges`로 기록하세요. CPU는 한 코어 기준이며, 작업 집합(Working Set)에는 공유 메모리가 포함되고 프로세스 전용 커밋 크기(Private Bytes)에는 디스크로 이동한 메모리가 포함될 수 있습니다.
 
-### 이전 WPF 버전의 검증 기록 · 2026-10-09
+### 아이콘
 
-Windows 11 x64 (빌드 26300), Microsoft Store Spotify 1.303.264.0에서 실제 동기화 가사 28줄을 Spotify 클라이언트 소스로 수신했습니다. 트레이 아이콘 우클릭에서 설정을 열고 WinUI 3 설정을 저장하는 동작을 확인했습니다. 가사 영역은 글자가 있는 위치에서도 클릭이 아래 창으로 통과하며 별도의 보조 가사 창은 포함하지 않습니다.
-
-실제 WPF 창에서 왼쪽·오른쪽 이동과 일본어 가사를 포함한 4회 전환을 확인했습니다. Pretendard JP Light의 실제 glyph 굵기 300을 확인했고, 1,280.4 DIP 너비의 테스트 문장도 말줄임 없이 렌더링했습니다. 늘어나는 순간 알림 영역과의 겹침을 허용하고 이동 중 창 위치·크기는 고정됩니다. 기본 모니터 96 DPI/144Hz에서 이동 중간 프레임 104~116개, 중앙 렌더링 간격 약 6.93~6.95ms를 기록했습니다. 이는 렌더링 콜백 측정값이며 실제 표시된 프레임 수를 보장하지 않습니다.
-
-120·250·400ms에 새 가사로 전환해 속도 연속성과 최종 정착을 확인했습니다. Windows 검사 113개, 공유 브리지 검사 18개, 현재 곡 추출 검사 11개가 통과했고 앱과 WinUI 설정창을 빌드했습니다. 모델의 60/120/144Hz 비교는 자동 검사이며 다른 모니터 DPI와 주사율을 실제로 변경해 검증하지는 않았습니다.
-
-2026-10-10에는 실제 화면 전원 상태가 켜짐(1/1)인 환경에서 전체 프로브를 다시 통과했습니다. 4회 전환에서 이동 중간 프레임 102~114개, 중앙 간격 6.94~6.96ms를 기록했습니다. 같은 너비의 일본어 텍스트 교체, 중복 억제와 120/250/400ms 재타깃도 통과했습니다. 앞선 약 262ms 실패는 화면 전원이 꺼짐(0/0), WPF 일시중단 상태에서 나타난 기록으로 보존합니다. 생산 애니메이션 코드는 재검사 전후 같았습니다.
-
-트레이 아이콘에는 macOS 앱의 컬러 파도·음표 디자인을 적용했고 16/20/24/32/40/48/64/128/256px 이미지를 포함했습니다. 원본 SVG로 다시 생성하려면 Windows에서 scripts/build-windows-icon.ps1을 실행하세요. --diagnostics 결과의 trayIconColored는 실제 NotifyIcon에 로드한 아이콘의 색상을 확인합니다.
-
-「바래진 말들 — An da eun」은 Spotify 클라이언트 소스에서 동기화 가사 28줄을 수신했습니다. 일반 실행한 Spotify의 로컬 연결이 닫혀 있었으며 연결 준비 후 같은 제목·아티스트가 일치하고 LINE_SYNCED 응답이 반환됐습니다. Spotify를 일반 실행해도 자체 가사를 가져오려면 사용자가 허용한 Spotify 자동 연결 옵션을 켜두세요.
-
-트레이 우클릭의 좌표 입력 재검사는 미검증 상태로 유지합니다. 설정창 로드와 클릭 통과는 실제 앱 진단에서 확인합니다.
+트레이 아이콘에는 macOS 앱의 컬러 파도·음표 디자인을 적용했고 16/20/24/32/40/48/64/128/256px 이미지를 포함했습니다. 원본 SVG로 다시 생성하려면 Windows에서 `scripts/build-windows-icon.ps1`을 실행하세요. `--diagnostics` 결과의 `trayIconColored`는 트레이에 로드한 아이콘의 색상을 확인합니다.
 
 Spotify의 비공개 클라이언트 구조는 업데이트로 바뀔 수 있습니다. 전체 음악 카탈로그와 이후 버전의 호환성은 검증 범위에 포함되지 않습니다.
 

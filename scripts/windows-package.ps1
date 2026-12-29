@@ -117,7 +117,7 @@ function Invoke-SurfSwap {
         throw
     }
     if ($backup) {
-        if ($Legacy) { Write-Warning "Previous WPF directory preserved at $backup"; return }
+        if ($Legacy) { Write-Warning "Previous installation directory preserved at $backup"; return }
         try {
             if (!$empty) { Assert-SurfPackage $backup $Kind }
             [IO.Directory]::Delete($backup, !$empty)

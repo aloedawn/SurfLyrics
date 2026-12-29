@@ -63,7 +63,7 @@ Spotify 데스크톱 앱에 로그인된 상태에서 **Spotify 가사 자동 �
 | `rust/core/` | 공통 Rust 엔진, 가사 해석·후보 선택·캐시·재생 시간 계산, Swift용 C 헤더 |
 | `SurfLyricsTests/` | Apple Event·가사 매칭·우선순위·캐시·타이머 회귀 검사 |
 | `rust/windows/` | Win32 상주 앱, Windows 미디어 세션, DirectWrite 가사 표시, 트레이 |
-| `windows/` | WinUI 3 설정창, 기존 WPF 비교용 앱과 C# 회귀 검사 |
+| `windows/` | WinUI 3 설정창과 공용 아이콘·글꼴 리소스 |
 | `scripts/` | Developer ID 패키징, Cask 렌더링, GitHub/Homebrew 릴리스 스크립트, 브리지 검사 |
 | `docs/` | 설치·개발 안내와 아이콘 미리보기 |
 
